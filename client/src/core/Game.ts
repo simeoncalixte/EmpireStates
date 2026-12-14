@@ -57,7 +57,7 @@ export class Game {
   }
 
   start(): void {
-    this.net.connect();
+    if (this.net.url) this.net.connect();
     this.loop.start();
   }
 

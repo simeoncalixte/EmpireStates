@@ -81,6 +81,8 @@ export class DebugOverlay {
       for (const p of net.players.values()) {
         lines.push(`  ${p.id === net.playerId ? '▶' : '·'} ${p.name}`);
       }
+    } else if (!net.url) {
+      lines.push('server    multiplayer off');
     } else {
       lines.push(`server    ${net.status === 'connecting' ? 'connecting…' : 'offline'}`);
       lines.push('  (npm run dev:server)');
