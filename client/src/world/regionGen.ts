@@ -1,10 +1,10 @@
 import { BufferAttribute, BufferGeometry, Color, Vector3 } from 'three';
 import { createNoise2D, type NoiseFunction2D } from 'simplex-noise';
-import { getMapSize, RESOURCE_TYPES, type ResourceType } from '@empire/shared';
+import { getMapSize, RESOURCE_TYPES, type MapTypeId, type ResourceType } from '@empire/shared';
 import { createRng, lerp, randRange, smoothstep, type Rng } from '../core/rng';
 import { HeightField } from './HeightField';
 import { createMapGenerator, fbm, ridged, type MapGenerator } from './mapTypes';
-import type { RegionInfo, WorldLayout } from './WorldLayout';
+import type { BorderKind, RegionInfo, WorldLayout } from './WorldLayout';
 
 /**
  * Region terrain and contents. Pure functions with no DOM, so the heavy part
@@ -31,6 +31,8 @@ export interface ResourceArrays {
   rotation: Float32Array;
   scale: Float32Array;
   amount: Float32Array;
+  /** Model variant: tree species for wood (see TREE_SPECIES), shape for rocks and bushes. */
+  variant: Uint8Array;
 }
 
 export interface RegionData {
@@ -51,63 +53,90 @@ export interface RegionTerrain {
 
 // ------------------------------------------------------------ borders
 
+/** Blend width toward the shared border terrain, by border kind (m). */
+const BAND: Record<BorderKind, number> = {
+  open: 260,
+  river: 320,
+  hills: BORDER_BAND,
+  mountains: BORDER_BAND,
+  sea: BORDER_BAND,
+  ocean: 650,
+};
+const RIVER_HALF_WIDTH = 34;
+
 /**
  * Terrain along the borders between regions, defined in world coordinates so
- * both neighbours compute exactly the same heights where they meet: mountain
- * ranges (or sea) with one pass (or land bridge) per shared border.
+ * both neighbours compute exactly the same heights where they meet. Depending
+ * on the border: open country, a river with a ford, hills, mountains with a
+ * pass, or sea with a land bridge. The world's wrap-around edge is open ocean.
  */
 function createBorderFn(layout: WorldLayout): (gx: number, gz: number) => number {
   const rng = createRng(layout.seed ^ 0xb0d3a5);
   const nBase = createNoise2D(rng);
   const nRidge = createNoise2D(rng);
   const S = layout.regionSize;
-  const clampCol = (v: number) => Math.min(layout.cols - 1, Math.max(0, v));
-  const clampRow = (v: number) => Math.min(layout.rows - 1, Math.max(0, v));
+  const centre = (i: number, n: number) => (i - (n - 1) / 2) * S;
 
   const contribution = (
-    a: RegionInfo | undefined,
-    b: RegionInfo | undefined,
+    kind: BorderKind,
     distance: number,
-    alongBorder: number,
-    passAt: number | null,
+    along: number,
+    passAt: number,
     gx: number,
     gz: number,
     base: number,
   ): [number, number] => {
-    const own = a ?? b;
-    if (!own) return [0, 0];
-    const kind = layout.borderKind(own, a && b ? (own === a ? b : a) : undefined);
-    const profile = smoothstep(BORDER_BAND, 0, distance);
-    if (profile <= 0) return [0, 0];
-    const pass = passAt === null ? 0 : smoothstep(PASS_HALF_WIDTH, PASS_HALF_WIDTH * 0.35, Math.abs(alongBorder - passAt));
-    if (kind === 'mountains') {
-      const rim = Math.pow(profile, 1.3) * (55 + ridged(nRidge, gx / 280, gz / 280, 3) * 75) * (1 - pass);
-      return [rim, 0];
+    const band = BAND[kind];
+    if (distance >= band) return [0, 0];
+    const profile = smoothstep(band, 0, distance);
+    const pass = smoothstep(PASS_HALF_WIDTH, PASS_HALF_WIDTH * 0.35, Math.abs(along - passAt));
+    switch (kind) {
+      case 'open':
+        return [0, 0];
+      case 'river': {
+        const channel = smoothstep(RIVER_HALF_WIDTH, RIVER_HALF_WIDTH * 0.45, distance);
+        return [0, profile * 2.5 + channel * (base + 3.5 - profile * 2.5) * (1 - pass)];
+      }
+      case 'hills':
+        return [Math.pow(profile, 1.2) * (16 + ridged(nRidge, gx / 240, gz / 240, 3) * 26) * (1 - pass), 0];
+      case 'mountains':
+        return [Math.pow(profile, 1.3) * (55 + ridged(nRidge, gx / 280, gz / 280, 3) * 75) * (1 - pass), 0];
+      case 'sea':
+        return [0, profile * (base + 14) * (1 - pass)];
+      case 'ocean':
+        return [0, profile * (base + 16)];
     }
-    return [0, profile * (base + 14) * (1 - pass)];
   };
 
   return (gx, gz) => {
     const base = 7 + fbm(nBase, gx / 650, gz / 650, 4) * 5;
     const fx = gx / S + layout.cols / 2;
     const fz = gz / S + layout.rows / 2;
-    const col = clampCol(Math.floor(fx));
-    const row = clampRow(Math.floor(fz));
+    const col = Math.min(layout.cols - 1, Math.max(0, Math.floor(fx)));
+    const row = Math.min(layout.rows - 1, Math.max(0, Math.floor(fz)));
 
     // Nearest north–south border (between columns kx-1 and kx).
     const kx = Math.round(fx);
-    const va = layout.region(kx - 1, row);
-    const vb = layout.region(kx, row);
-    const vPass = va && vb ? vb.cz + layout.passOffset(true, kx - 1, row) : null;
-    const [rimV, dipV] = contribution(va, vb, Math.abs(fx - kx) * S, gz, vPass, gx, gz, base);
-
+    const [rimV, dipV] = contribution(
+      layout.borderKind(true, kx - 1, row),
+      Math.abs(fx - kx) * S,
+      gz,
+      centre(row, layout.rows) + layout.passOffset(true, kx - 1, row),
+      gx,
+      gz,
+      base,
+    );
     // Nearest east–west border (between rows kz-1 and kz).
     const kz = Math.round(fz);
-    const ha = layout.region(col, kz - 1);
-    const hb = layout.region(col, kz);
-    const hPass = ha && hb ? hb.cx + layout.passOffset(false, kz - 1, col) : null;
-    const [rimH, dipH] = contribution(ha, hb, Math.abs(fz - kz) * S, gx, hPass, gx, gz, base);
-
+    const [rimH, dipH] = contribution(
+      layout.borderKind(false, kz - 1, col),
+      Math.abs(fz - kz) * S,
+      gx,
+      centre(col, layout.cols) + layout.passOffset(false, kz - 1, col),
+      gx,
+      gz,
+      base,
+    );
     return base + Math.max(rimV, rimH) - Math.max(dipV, dipH);
   };
 }
@@ -117,14 +146,28 @@ export function createRegionTerrain(layout: WorldLayout, info: RegionInfo): Regi
   const gen = createMapGenerator(info.type, layout.seed + info.index * 7919, half);
   const border = createBorderFn(layout);
   const colorNoise = createNoise2D(createRng(layout.seed + info.index * 31 + 77));
+  const microNoise = createNoise2D(createRng(layout.seed + info.index * 13 + 5));
+  const bands = {
+    east: BAND[layout.borderKind(true, info.rx, info.rz)],
+    west: BAND[layout.borderKind(true, info.rx - 1, info.rz)],
+    south: BAND[layout.borderKind(false, info.rz, info.rx)],
+    north: BAND[layout.borderKind(false, info.rz - 1, info.rx)],
+  };
 
   return {
     gen,
     height(lx, lz) {
       const interior = gen.height(lx, lz);
-      const toEdge = half - Math.max(Math.abs(lx), Math.abs(lz));
-      const w = smoothstep(BORDER_BAND, 0, toEdge);
-      return w <= 0 ? interior : lerp(interior, border(lx + info.cx, lz + info.cz), w);
+      const w = Math.max(
+        smoothstep(bands.east, 0, half - lx),
+        smoothstep(bands.west, 0, half + lx),
+        smoothstep(bands.south, 0, half - lz),
+        smoothstep(bands.north, 0, half + lz),
+      );
+      // Small bumps and hollows at the metre scale, faded out where the region
+      // meets the shared border so neighbours still line up exactly.
+      const micro = (microNoise(lx / 9, lz / 9) * 0.22 + microNoise(lx / 3.5, lz / 3.5) * 0.08) * (1 - w);
+      return micro + (w <= 0 ? interior : lerp(interior, border(lx + info.cx, lz + info.cz), w));
     },
     color: createColorFn(gen, colorNoise),
   };
@@ -175,8 +218,9 @@ export async function generateRegion(layout: WorldLayout, index: number, progres
 
   const rng = createRng(layout.seed ^ (index * 0x2545f491));
   const out = new PlacementBuffer();
-  await scatter(field, gen, rng, clear, out, progress);
-  if (start) addStarterResources(field, gen, rng, start, out);
+  const variant = createVariantFn(info.type, layout.seed + index);
+  await scatter(field, gen, rng, clear, out, variant, progress);
+  if (start) addStarterResources(field, gen, rng, start, out, variant);
 
   await progress(1, 'Ready');
   return {
@@ -223,10 +267,11 @@ function findStart(field: HeightField, gen: MapGenerator, seed: number): Vector3
 }
 
 class PlacementBuffer {
-  private readonly data: number[][] = [[], [], [], [], [], [], []];
+  private readonly data: number[][] = [[], [], [], [], [], [], [], []];
 
-  push(type: ResourceType, x: number, y: number, z: number, rotation: number, scale: number, amount: number): void {
+  push(type: ResourceType, x: number, y: number, z: number, rotation: number, scale: number, amount: number, variant: number): void {
     const d = this.data;
+    d[7]!.push(variant);
     d[0]!.push(RESOURCE_TYPES.indexOf(type));
     d[1]!.push(x);
     d[2]!.push(y);
@@ -247,14 +292,49 @@ class PlacementBuffer {
       rotation: Float32Array.from(d[4]!),
       scale: Float32Array.from(d[5]!),
       amount: Float32Array.from(d[6]!),
+      variant: Uint8Array.from(d[7]!),
     };
   }
 }
 
-function place(field: HeightField, rng: Rng, out: PlacementBuffer, type: ResourceType, x: number, z: number, scaleRange: [number, number], amount: number): void {
+/** Which model variant to use for a new prop (tree species, rock or bush shape). */
+type VariantFn = (type: ResourceType, x: number, z: number, height: number, rng: Rng) => number;
+
+/**
+ * Tree species mix per region type. Species grow in stands: a smooth noise field
+ * picks the dominant species, with some mixing, and high ground turns to pine.
+ */
+const SPECIES_MIX: Record<MapTypeId, [number, number][]> = {
+  // [species index (pine, broadleaf, birch, palm), weight]
+  continental: [[1, 0.5], [0, 0.3], [2, 0.2]],
+  riverValley: [[1, 0.55], [2, 0.25], [0, 0.2]],
+  highlands: [[0, 0.7], [2, 0.2], [1, 0.1]],
+  steppe: [[1, 0.5], [2, 0.5]],
+  coast: [[1, 0.4], [0, 0.4], [2, 0.2]],
+  archipelago: [[3, 0.6], [1, 0.4]],
+};
+
+function createVariantFn(type: MapTypeId, seed: number): VariantFn {
+  const stands = createNoise2D(createRng(seed ^ 0x5eed));
+  const mix = SPECIES_MIX[type];
+  return (resource, x, z, height, rng) => {
+    if (resource === 'stone') return Math.floor(rng() * 3);
+    if (resource === 'food') return Math.floor(rng() * 2);
+    if (height > 55 && type !== 'archipelago') return 0; // pines on high ground
+    let roll = rng() < 0.8 ? stands(x / 170, z / 170) * 0.5 + 0.5 : rng();
+    for (const [species, weight] of mix) {
+      roll -= weight;
+      if (roll <= 0) return species;
+    }
+    return mix[mix.length - 1]![0];
+  };
+}
+
+function place(field: HeightField, rng: Rng, out: PlacementBuffer, variant: VariantFn, type: ResourceType, x: number, z: number, scaleRange: [number, number], amount: number): void {
   const scale = randRange(rng, scaleRange[0], scaleRange[1]);
+  const h = field.heightAt(x, z);
   // Sink slightly so props don't float on slopes.
-  out.push(type, x, field.heightAt(x, z) - 0.15 * scale, z, rng() * Math.PI * 2, scale, Math.round(amount * scale));
+  out.push(type, x, h - 0.15 * scale, z, rng() * Math.PI * 2, scale, Math.round(amount * scale), variant(type, x, z, h, rng));
 }
 
 async function scatter(
@@ -263,6 +343,7 @@ async function scatter(
   rng: Rng,
   clear: [number, number, number][],
   out: PlacementBuffer,
+  variant: VariantFn,
   progress: ProgressFn,
 ): Promise<void> {
   const blocked = (x: number, z: number) => clear.some(([cx, cz, r]) => (cx - x) ** 2 + (cz - z) ** 2 < r * r);
@@ -277,7 +358,7 @@ async function scatter(
   }[] = [
     {
       type: 'wood',
-      cell: 6,
+      cell: 7,
       scale: [0.75, 1.4],
       amount: 50,
       label: 'Growing forests',
@@ -322,7 +403,7 @@ async function scatter(
         if (h < water + 0.7) continue;
         if (roll > pass.chance(x, z, h, field.slopeAt(x, z))) continue;
         if (blocked(x, z)) continue;
-        place(field, rng, out, pass.type, x, z, pass.scale, pass.amount);
+        place(field, rng, out, variant, pass.type, x, z, pass.scale, pass.amount);
       }
       if (j % 64 === 0) await progress(0.55 + 0.43 * ((pi + j / n) / passes.length), pass.label);
     }
@@ -330,7 +411,7 @@ async function scatter(
 }
 
 /** Guaranteed wood, stone and food within reach of a town site. */
-function addStarterResources(field: HeightField, gen: MapGenerator, rng: Rng, s: Vector3, out: PlacementBuffer): void {
+function addStarterResources(field: HeightField, gen: MapGenerator, rng: Rng, s: Vector3, out: PlacementBuffer, variant: VariantFn): void {
   const cluster = (type: ResourceType, angle: number, dist: number, radius: number, count: number, scale: [number, number], amount: number) => {
     const cx = s.x + Math.cos(angle) * dist;
     const cz = s.z + Math.sin(angle) * dist;
@@ -341,7 +422,7 @@ function addStarterResources(field: HeightField, gen: MapGenerator, rng: Rng, s:
       const x = cx + Math.cos(a) * r;
       const z = cz + Math.sin(a) * r;
       if (!field.isInside(x, z, 6) || field.heightAt(x, z) < gen.waterLevel + 0.7) continue;
-      place(field, rng, out, type, x, z, scale, amount);
+      place(field, rng, out, variant, type, x, z, scale, amount);
       placed++;
     }
   };

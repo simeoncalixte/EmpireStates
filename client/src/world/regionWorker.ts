@@ -44,6 +44,7 @@ ctx.onmessage = async (event: MessageEvent<RegionRequest>) => {
       r.rotation.buffer,
       r.scale.buffer,
       r.amount.buffer,
+      r.variant.buffer,
     ]);
   } catch (err) {
     ctx.postMessage({ id, type: 'error', message: err instanceof Error ? err.message : String(err) } satisfies RegionResponse);

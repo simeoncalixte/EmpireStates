@@ -24,10 +24,8 @@ interface Chunk {
   geometries: (BufferGeometry | undefined)[];
 }
 
-/** Grid cells per chunk side. Must divide the field's cell count. */
-const CHUNK_CELLS = 64;
-/** LOD 0 = every vertex, 1 = every 2nd, ... 3 = every 8th. */
-const MAX_LOD = 3;
+/** Chunks per region side; each chunk is cells / 16 grid cells wide. */
+const CHUNKS_PER_SIDE = 16;
 /** New chunk meshes built per frame at most, to avoid hitches while flying around. */
 const BUILDS_PER_FRAME = 6;
 
@@ -41,6 +39,10 @@ export class TerrainRenderer {
   readonly group = new Group();
   readonly material: MeshStandardMaterial;
   readonly chunkWorldSize: number;
+  /** Grid cells per chunk side. */
+  private readonly chunkCells: number;
+  /** Coarsest level of detail: LOD n uses every 2^n-th vertex, down to 8 × 8 quads per chunk. */
+  private readonly maxLod: number;
   private readonly chunks: Chunk[] = [];
   private readonly scratchNormal = new Vector3();
   private readonly scratchColor = new Color();
@@ -57,9 +59,12 @@ export class TerrainRenderer {
     });
     this.group.name = 'terrain';
 
-    const perSide = field.cells / CHUNK_CELLS;
-    if (!Number.isInteger(perSide)) throw new Error(`Terrain cells (${field.cells}) must be a multiple of ${CHUNK_CELLS}`);
-    this.chunkWorldSize = CHUNK_CELLS * field.cellSize;
+    const perSide = CHUNKS_PER_SIDE;
+    this.chunkCells = field.cells / perSide;
+    if (!Number.isInteger(this.chunkCells)) throw new Error(`Terrain cells (${field.cells}) must divide into ${perSide} chunks`);
+    this.chunkWorldSize = this.chunkCells * field.cellSize;
+    this.maxLod = Math.max(0, Math.round(Math.log2(this.chunkCells)) - 3);
+    const CHUNK_CELLS = this.chunkCells;
 
     for (let cz = 0; cz < perSide; cz++) {
       for (let cx = 0; cx < perSide; cx++) {
@@ -78,7 +83,7 @@ export class TerrainRenderer {
         };
         chunk.mesh.receiveShadow = true;
         chunk.mesh.matrixAutoUpdate = false;
-        this.setLod(chunk, MAX_LOD);
+        this.setLod(chunk, this.maxLod);
         this.group.add(chunk.mesh);
         this.chunks.push(chunk);
       }
@@ -94,7 +99,7 @@ export class TerrainRenderer {
     let builds = 0;
     for (const chunk of this.chunks) {
       const dist = Math.max(0, cameraPosition.distanceTo(chunk.center) - chunk.radius);
-      const wanted = Math.min(MAX_LOD, Math.max(0, Math.floor(Math.log2(1 + dist / this.chunkWorldSize))));
+      const wanted = Math.min(this.maxLod, Math.max(0, Math.floor(Math.log2(1 + dist / (this.chunkWorldSize * 1.2)))));
       if (wanted === chunk.lod) continue;
       if (!chunk.geometries[wanted]) {
         if (builds >= BUILDS_PER_FRAME) continue;
@@ -121,6 +126,7 @@ export class TerrainRenderer {
 
   private buildGeometry(chunk: Chunk, lod: number): BufferGeometry {
     const field = this.field;
+    const CHUNK_CELLS = this.chunkCells;
     const stride = 1 << lod;
     const n = CHUNK_CELLS / stride; // quads per side
     const side = n + 1; // vertices per side

@@ -16,13 +16,12 @@ import { getMapSize, type BuildingType, type EmpireId, type ResourceType } from 
 import { applyFogOfWar, bindFog, createFogUniforms, FogGrid } from './fogOfWar';
 import { HeightField } from './HeightField';
 import {
-  createBerryBushGeometry,
   createFirePitGeometry,
   createHutGeometry,
-  createRockGeometry,
+  createPropLibrary,
   createStorageGeometry,
-  createTreeGeometry,
   propMaterial,
+  type PropLod,
 } from './props';
 import { buildLowResGeometry, createRegionTerrain, type RegionData, type RegionTerrain } from './regionGen';
 import { ResourceField } from './ResourceField';
@@ -53,10 +52,10 @@ const VILLAGE_LAYOUT: { type: BuildingType; x: number; z: number }[] = [
 ];
 
 /** Shared prop geometries (trees, rocks, buildings), created once. */
-let sharedGeometries: { resources: Record<ResourceType, BufferGeometry>; buildings: Record<BuildingType, BufferGeometry> } | null = null;
+let sharedGeometries: { resources: Record<ResourceType, PropLod[]>; buildings: Record<BuildingType, BufferGeometry> } | null = null;
 function geometries() {
   sharedGeometries ??= {
-    resources: { wood: createTreeGeometry(), stone: createRockGeometry(), food: createBerryBushGeometry() },
+    resources: createPropLibrary(),
     buildings: { hut: createHutGeometry(), firePit: createFirePitGeometry(), storage: createStorageGeometry() },
   };
   return sharedGeometries;
@@ -68,6 +67,11 @@ function geometries() {
  * chunks, every tree and rock, villages, gates) while it's in focus or cached.
  */
 export class Region {
+  /**
+   * Where the region is drawn. The world wraps around, so a region near the edge
+   * may be drawn on either side of the focused region; this is updated when the
+   * focus changes. Local coordinates are relative to this point.
+   */
   readonly offset: Vector3;
   readonly fog: FogGrid;
   readonly fogUniforms = createFogUniforms();
@@ -96,18 +100,27 @@ export class Region {
     return this.terrainFns;
   }
 
+  /** Move where the region is drawn (wrap-around), keeping its meshes and fog in step. */
+  setDisplay(x: number, z: number): void {
+    this.offset.set(x, 0, z);
+    this.full?.group.position.copy(this.offset);
+    this.lowRes?.group.position.copy(this.offset);
+    bindFog(this.fogUniforms, this.fog, x, z);
+  }
+
   /** Ground height at a local position: exact when loaded, else from the height function. */
   heightAt(lx: number, lz: number): number {
     return this.full ? this.full.field.heightAt(lx, lz) : this.terrain.height(lx, lz);
   }
 
+  /** Local position to world position (on the ground, or the water surface). */
   toWorld(lx: number, lz: number, out = new Vector3()): Vector3 {
-    return out.set(lx + this.info.cx, this.heightAt(lx, lz), lz + this.info.cz);
+    return out.set(lx + this.offset.x, Math.max(this.terrain.gen.waterLevel, this.heightAt(lx, lz)), lz + this.offset.z);
   }
 
   contains(gx: number, gz: number): boolean {
     const h = this.layout.half;
-    return Math.abs(gx - this.info.cx) <= h && Math.abs(gz - this.info.cz) <= h;
+    return Math.abs(gx - this.offset.x) <= h && Math.abs(gz - this.offset.z) <= h;
   }
 
   /** The low-resolution stand-in, built (or rebuilt at another resolution) on demand. */
@@ -120,7 +133,7 @@ export class Region {
     }
     if (!this.lowRes) {
       const material = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
-      applyFogOfWar(material, this.fogUniforms);
+      applyFogOfWar(material, this.fogUniforms, { groundDetail: true });
       const waterMaterial = createWaterMaterial();
       applyFogOfWar(waterMaterial, this.fogUniforms);
       const group = new Group();
@@ -189,7 +202,7 @@ export class RegionFull {
 
     const terrainFns = region.terrain;
     this.terrain = new TerrainRenderer(this.field, terrainFns.color);
-    applyFogOfWar(this.terrain.material, region.fogUniforms);
+    applyFogOfWar(this.terrain.material, region.fogUniforms, { groundDetail: true });
     this.resources = new ResourceField(data.resources, geometries().resources, layout.regionSize, this.terrain.chunkWorldSize);
 
     const waterMaterial = createWaterMaterial();
@@ -220,26 +233,56 @@ export class RegionFull {
   }
 
   private addGateMarker(gate: Gate): void {
-    const y = this.field.heightAt(gate.x, gate.z);
+    const ground = this.field.heightAt(gate.x, gate.z);
+    const water = this.region.terrain.gen.waterLevel;
+    const y = Math.max(ground, water);
     const across = gate.side === 'east' || gate.side === 'west'; // road runs along X
-    const parts = [
-      new BoxGeometry(2.4, 14, 2.4).translate(0, 7, -11),
-      new BoxGeometry(2.4, 14, 2.4).translate(0, 7, 11),
-      new BoxGeometry(3.2, 2.2, 26).translate(0, 14.6, 0),
-    ];
-    const stone = mergeGeometries(parts, false)!;
+    let parts: BufferGeometry[];
+    let color = 0x9a8f7c;
+    switch (gate.kind) {
+      case 'mountains':
+      case 'hills':
+        // A stone arch over the pass.
+        parts = [
+          new BoxGeometry(2.4, 14, 2.4).translate(0, 7, -11),
+          new BoxGeometry(2.4, 14, 2.4).translate(0, 7, 11),
+          new BoxGeometry(3.2, 2.2, 26).translate(0, 14.6, 0),
+        ];
+        break;
+      case 'sea':
+      case 'ocean':
+        // A beacon tower on the water.
+        parts = [
+          new CylinderGeometry(2.2, 3, 4, 10).translate(0, 1, 0),
+          new CylinderGeometry(1.2, 1.8, 16, 10).translate(0, 11, 0),
+          new CylinderGeometry(2.2, 2.2, 1.4, 10).translate(0, 19.5, 0),
+        ];
+        color = 0xd8d2c4;
+        break;
+      default:
+        // Waymarker posts for open country and river fords.
+        parts = [
+          new BoxGeometry(1.6, 9, 1.6).translate(0, 4.5, -8),
+          new BoxGeometry(1.6, 9, 1.6).translate(0, 4.5, 8),
+          new BoxGeometry(1.2, 1.2, 1.2).translate(0, 9.6, -8),
+          new BoxGeometry(1.2, 1.2, 1.2).translate(0, 9.6, 8),
+        ];
+        color = 0x7d6a52;
+    }
+    const markerGeometry = mergeGeometries(parts, false)!;
     parts.forEach((p) => p.dispose());
-    const stoneMaterial = new MeshStandardMaterial({ color: 0x9a8f7c, roughness: 0.9 });
-    applyFogOfWar(stoneMaterial, this.region.fogUniforms);
-    const arch = new Mesh(stone, stoneMaterial);
-    arch.position.set(gate.x, y, gate.z);
-    arch.rotation.y = across ? 0 : Math.PI / 2;
-    arch.castShadow = true;
+    const markerMaterial = new MeshStandardMaterial({ color, roughness: 0.9 });
+    applyFogOfWar(markerMaterial, this.region.fogUniforms);
+    const marker = new Mesh(markerGeometry, markerMaterial);
+    marker.position.set(gate.x, gate.kind === 'ocean' || gate.kind === 'sea' ? y - 1 : y, gate.z);
+    marker.rotation.y = across ? 0 : Math.PI / 2;
+    marker.castShadow = true;
 
     // A tall soft beam so gates can be found from far away.
     const beamGeometry = new CylinderGeometry(5, 5, 160, 16, 1, true).translate(0, 80, 0);
+    const beamColor = gate.kind === 'ocean' || gate.kind === 'sea' ? 0x7fd3ff : gate.kind === 'river' ? 0x9fe6c8 : 0xffcf7a;
     const beamMaterial = new MeshBasicMaterial({
-      color: gate.kind === 'sea' ? 0x7fd3ff : 0xffcf7a,
+      color: beamColor,
       transparent: true,
       opacity: 0.16,
       blending: AdditiveBlending,
@@ -249,8 +292,8 @@ export class RegionFull {
     beam.position.set(gate.x, y, gate.z);
     beam.name = `gate-beam:${gate.side}`;
 
-    this.group.add(arch, beam);
-    this.disposables.push(stone, stoneMaterial, beamGeometry, beamMaterial);
+    this.group.add(marker, beam);
+    this.disposables.push(markerGeometry, markerMaterial, beamGeometry, beamMaterial);
   }
 
   private buildVillage(start: Vector3, player: WorldPlayer): void {

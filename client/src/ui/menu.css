@@ -280,3 +280,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); min-height: 30px
 .travel-status[hidden] { display: none; }
 .travel-fade { position: absolute; inset: 0; background: #0d0b08; opacity: 0; transition: opacity 0.35s; }
 .travel-fade.dark { opacity: 1; }
+.gate-label.ocean { border-color: rgba(127, 211, 255, 0.75); }
+.gate-label.ocean span { color: #7fd3ff; }
+.gate-label.river { border-color: rgba(159, 230, 200, 0.75); }
+.gate-label.river span { color: #9fe6c8; }

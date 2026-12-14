@@ -5,7 +5,7 @@ import { propMaterial } from './props';
 import { Region, type WorldPlayer } from './Region';
 import type { ProgressFn } from './regionGen';
 import { RegionGenerator } from './RegionGenerator';
-import { WorldLayout } from './WorldLayout';
+import { WorldLayout, wrapDelta } from './WorldLayout';
 
 export interface WorldConfig {
   settings: MatchSettings;
@@ -51,11 +51,12 @@ export class GlobalWorld {
     this.regions = this.layout.regions.map((info) => new Region(this.layout, info));
     this.home = this.regions[(this.layout.homeRegion(config.localSlot) ?? this.layout.regions[0]!).index]!;
     this.focus = this.home;
+    this.arrangeAround(this.home);
     this.generator = new RegionGenerator(this.layout);
     applyFogOfWar(propMaterial, this.propFog);
 
-    // Sea floor under everything, so open sea and the world's edge read as ocean.
-    const size = this.layout.worldSize * 2;
+    // Sea floor under everything, so open sea reads as ocean; it follows the focus.
+    const size = this.layout.regionSize * 9;
     this.seabed = new Mesh(
       new PlaneGeometry(size, size).rotateX(-Math.PI / 2),
       new MeshStandardMaterial({ color: 0x6d6450, roughness: 1 }),
@@ -77,23 +78,27 @@ export class GlobalWorld {
     return this.layout.regionSize;
   }
 
-  /** Ground height anywhere in the world. */
+  /** Ground height anywhere around the focus. */
   heightAt(gx: number, gz: number): number {
     const region = this.focus.contains(gx, gz) ? this.focus : this.regionAt(gx, gz);
     if (!region) return 0;
-    return region.heightAt(gx - region.info.cx, gz - region.info.cz);
+    return region.heightAt(gx - region.offset.x, gz - region.offset.z);
   }
 
+  /** The region drawn at a world position (regions are drawn wrapped around the focus). */
   regionAt(gx: number, gz: number): Region | undefined {
-    const info = this.layout.regionAt(gx, gz);
-    return info ? this.regions[info.index] : undefined;
+    const S = this.regionSize;
+    const dx = Math.round((gx - this.focus.offset.x) / S);
+    const dz = Math.round((gz - this.focus.offset.z) / S);
+    if (Math.abs(dx) > this.layout.cols / 2 || Math.abs(dz) > this.layout.rows / 2) return undefined;
+    return this.regions[this.layout.region(this.focus.info.rx + dx, this.focus.info.rz + dz).index];
   }
 
   /** World-space bounds of the focused region (for the camera). */
   focusBounds(): { minX: number; maxX: number; minZ: number; maxZ: number } {
-    const { cx, cz } = this.focus.info;
+    const { x, z } = this.focus.offset;
     const h = this.layout.half;
-    return { minX: cx - h, maxX: cx + h, minZ: cz - h, maxZ: cz + h };
+    return { minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h };
   }
 
   /** Where to look when arriving in a region: its town, else its centre. */
@@ -115,13 +120,22 @@ export class GlobalWorld {
     }
   }
 
-  /** Bring a (fully loaded) region into focus and rearrange the low-res rings around it. */
-  setFocus(region: Region, immediate = false): void {
+  /**
+   * Bring a (fully loaded) region into focus and rearrange the regions around it.
+   * The world wraps around, so every region is redrawn at its nearest position
+   * relative to the new focus. Returns how far the world shifted under the
+   * camera (non-zero after crossing the ocean at the world's edge), so the
+   * camera can move by the same amount and the switch is invisible.
+   */
+  setFocus(region: Region, immediate = false): Vector3 {
     if (!region.full) throw new Error(`Region ${region.info.code} is not loaded`);
+    const before = region.offset.clone();
     this.focus.full?.group.removeFromParent();
     this.focus = region;
+    this.arrangeAround(region);
     this.root.add(region.full.group);
-    bindFog(this.propFog, region.fog, region.info.cx, region.info.cz);
+    bindFog(this.propFog, region.fog, region.offset.x, region.offset.z);
+    this.seabed.position.set(region.offset.x, -14.5, region.offset.z);
     this.remember(region);
 
     this.pendingLowRes = [];
@@ -139,6 +153,18 @@ export class GlobalWorld {
     }
     // Closest regions first.
     this.pendingLowRes.sort((a, b) => b.cells - a.cells);
+    return region.offset.clone().sub(before);
+  }
+
+  /** Draw every region at its nearest position to `center`, which stays where it really is. */
+  private arrangeAround(center: Region): void {
+    const S = this.regionSize;
+    const { cols, rows } = this.layout;
+    for (const r of this.regions) {
+      const dx = wrapDelta(center.info.rx, r.info.rx, cols);
+      const dz = wrapDelta(center.info.rz, r.info.rz, rows);
+      r.setDisplay(center.info.cx + dx * S, center.info.cz + dz * S);
+    }
   }
 
   /** A scouting party at a spot keeps it explored and visible. */

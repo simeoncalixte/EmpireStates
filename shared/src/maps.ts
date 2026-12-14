@@ -41,10 +41,10 @@ export const MAP_TYPES = [
 export type MapTypeId = (typeof MAP_TYPES)[number]['id'];
 
 export const MAP_SIZES = [
-  { id: 'small', label: 'Small', meters: 1024, cellSize: 2, maxPlayers: 2, description: '1 × 1 km · 1–2 players' },
+  { id: 'small', label: 'Small', meters: 1024, cellSize: 1, maxPlayers: 2, description: '1 × 1 km · 1–2 players' },
   { id: 'medium', label: 'Medium', meters: 2048, cellSize: 2, maxPlayers: 4, description: '2 × 2 km · up to 4 players' },
-  { id: 'large', label: 'Large', meters: 4096, cellSize: 4, maxPlayers: 8, description: '4 × 4 km · up to 8 players' },
-  { id: 'huge', label: 'Huge', meters: 6144, cellSize: 4, maxPlayers: 8, description: '6 × 6 km · up to 8 players' },
+  { id: 'large', label: 'Large', meters: 4096, cellSize: 2, maxPlayers: 8, description: '4 × 4 km · up to 8 players' },
+  { id: 'huge', label: 'Huge', meters: 6144, cellSize: 3, maxPlayers: 8, description: '6 × 6 km · up to 8 players' },
 ] as const;
 
 export type MapSizeId = (typeof MAP_SIZES)[number]['id'];

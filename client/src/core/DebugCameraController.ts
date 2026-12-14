@@ -86,6 +86,18 @@ export class DebugCameraController {
     });
   }
 
+  /** Move the camera and its focus by an offset (used when the world re-centres). */
+  shift(by: Vector3): void {
+    if (by.lengthSq() === 0) return;
+    this.controls.target.add(by);
+    this.camera.position.add(by);
+    if (this.flight) {
+      this.flight.fromTarget.add(by);
+      this.flight.toTarget.add(by);
+    }
+    this.controls.update();
+  }
+
   /** Move instantly. */
   jumpTo(target: Vector3): void {
     const offset = this.camera.position.clone().sub(this.controls.target);
@@ -100,7 +112,7 @@ export class DebugCameraController {
       const t = Math.min(1, (performance.now() - f.start) / f.duration);
       const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2; // ease in-out
       this.controls.target.lerpVectors(f.fromTarget, f.toTarget, e);
-      this.controls.target.y = this.heightAt(this.controls.target.x, this.controls.target.z);
+      this.controls.target.y = Math.max(0, this.heightAt(this.controls.target.x, this.controls.target.z));
       this.camera.position.copy(this.controls.target).add(f.offset);
       this.camera.lookAt(this.controls.target);
       this.keepAboveGround();

@@ -138,15 +138,31 @@ export function bindFog(uniforms: FogUniforms, fog: FogGrid, cx: number, cz: num
   uniforms.uFogOn.value = 1;
 }
 
+const NOISE_GLSL = `
+float hash12( vec2 p ) {
+  vec3 p3 = fract( vec3( p.xyx ) * 0.1031 );
+  p3 += dot( p3, p3.yzx + 33.33 );
+  return fract( ( p3.x + p3.y ) * p3.z );
+}
+float vnoise( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  vec2 u = f * f * ( 3.0 - 2.0 * f );
+  return mix( mix( hash12( i ), hash12( i + vec2( 1.0, 0.0 ) ), u.x ),
+              mix( hash12( i + vec2( 0.0, 1.0 ) ), hash12( i + vec2( 1.0, 1.0 ) ), u.x ), u.y );
+}
+`;
+
 /**
  * Patch a standard three.js material so it darkens unexplored ground and dims
  * explored-but-unseen ground, by sampling the fog texture at each pixel's world position.
  */
-export function applyFogOfWar(material: Material, uniforms: FogUniforms): void {
+export function applyFogOfWar(material: Material, uniforms: FogUniforms, options: { groundDetail?: boolean } = {}): void {
+  const detail = options.groundDetail === true;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader =
-      'uniform vec2 uFogOrigin;\nuniform float uFogSize;\nvarying vec2 vFowUv;\n' +
+      'uniform vec2 uFogOrigin;\nuniform float uFogSize;\nvarying vec2 vFowUv;\nvarying vec2 vWorldXZ;\n' +
       shader.vertexShader.replace(
         '#include <project_vertex>',
         `#include <project_vertex>
@@ -157,11 +173,27 @@ export function applyFogOfWar(material: Material, uniforms: FogUniforms): void {
           #endif
           fowWorld = modelMatrix * fowWorld;
           vFowUv = ( fowWorld.xz - uFogOrigin ) / uFogSize;
+          vWorldXZ = fowWorld.xz;
         }`,
       );
+    let fragment = shader.fragmentShader;
+    if (detail) {
+      // Ground detail: break up flat vertex colours with fine noise at several scales
+      // (patches of lighter and darker grass, soil and gravel speckle).
+      fragment = fragment.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          vec2 p = vWorldXZ;
+          float d = vnoise( p * 0.9 ) * 0.5 + vnoise( p * 3.1 ) * 0.3 + vnoise( p * 0.12 ) * 0.6;
+          diffuseColor.rgb *= 0.78 + d * 0.3;
+        }`,
+      );
+    }
     shader.fragmentShader =
-      'uniform sampler2D uFogTex;\nuniform float uFogOn;\nvarying vec2 vFowUv;\n' +
-      shader.fragmentShader.replace(
+      'uniform sampler2D uFogTex;\nuniform float uFogOn;\nvarying vec2 vFowUv;\nvarying vec2 vWorldXZ;\n' +
+      (detail ? NOISE_GLSL : '') +
+      fragment.replace(
         '#include <fog_fragment>',
         `if ( uFogOn > 0.5 ) {
           float fow = texture2D( uFogTex, clamp( vFowUv, 0.0, 1.0 ) ).r;
@@ -176,6 +208,6 @@ export function applyFogOfWar(material: Material, uniforms: FogUniforms): void {
         #include <fog_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => 'fog-of-war';
+  material.customProgramCacheKey = () => (detail ? 'fog-of-war+detail' : 'fog-of-war');
   material.needsUpdate = true;
 }

@@ -5,7 +5,7 @@ Start in the Stone Age with a few huts and grow your people through the ages, sw
 between an overhead view to plan and build and a first-person view to walk your
 streets and lead your people into battle. Multiplayer with friends over WebSockets.
 
-**Status:** Milestone 1 complete, plus the start screen, a global world of 5 × 5 regions (each up to 6 × 6 km) with fog of war and gates between regions, a multiplayer lobby, and a 20,000-unit stress test.
+**Status:** Milestone 1 complete, plus the start screen, a global world of 5 × 5 regions (each up to 6 × 6 km) that wraps around at an ocean edge, varied borders with gates, fog of war, detailed terrain with four tree species, a multiplayer lobby, and a 20,000-unit stress test.
 
 ![Milestone 1: Stone Age valley](docs/milestone-1.png)
 
@@ -39,9 +39,13 @@ detailed city-building. To do both at once, the world is a **grid of 5 × 5 regi
 
 - **Your home region** uses the map type you chose; the others vary across the world
   (steppe, river valleys, highlands, coasts, islands).
-- **Borders** between regions are mountain ranges, or sea between coastal and island
-  regions. Each border has one **gate**: a mountain pass or a land bridge. Gates are the
-  natural entry and exit points, and the choke points where wars are fought.
+- **Borders** between regions vary: open country you can cross anywhere, rivers with a
+  ford, rolling hills, mountain ranges with a pass, or sea with a land bridge between
+  island regions. Each border has one marked **gate**, the natural entry and exit point
+  and the choke point where wars are fought.
+- **The world wraps around.** Its outer edge is open ocean: sail off the east edge and
+  you arrive in the west, and likewise north and south, like Pac-Man. Regions across the
+  ocean are drawn beside you, so there is no end of the world.
 - **One region in focus at a time.** The focused region is drawn in full detail (every
   tree, building and unit). Regions one and two steps away are drawn at low resolution,
   so you always see the land beyond your borders.
@@ -316,12 +320,12 @@ the map type sets your home region's terrain.
 | Steppe | vast open grassland with few trees |
 | Coast | an ocean shore rising into hills and mountains inland |
 
-| Size | Region | Whole world | Players |
-| --- | --- | --- | --- |
-| Small | 1 × 1 km | 5 × 5 km | 1–2 |
-| Medium | 2 × 2 km | 10 × 10 km | up to 4 |
-| Large | 4 × 4 km | 20 × 20 km | up to 8 |
-| Huge | 6 × 6 km | 30 × 30 km | up to 8 |
+| Size | Region | Whole world | Terrain grid | Players |
+| --- | --- | --- | --- | --- |
+| Small | 1 × 1 km | 5 × 5 km | 1 m | 1–2 |
+| Medium | 2 × 2 km | 10 × 10 km | 2 m | up to 4 |
+| Large | 4 × 4 km | 20 × 20 km | 2 m | up to 8 |
+| Huge | 6 × 6 km | 30 × 30 km | 3 m | up to 8 |
 
 ### Controls
 
@@ -374,12 +378,21 @@ shared/                 code used by both client and server
   types, home regions and gate positions; `GlobalWorld` keeps one region in focus, a small
   cache of fully loaded regions, and low-resolution meshes for regions up to two steps away.
 - **Seamless borders**: each region's height function blends into a border function
-  defined in world coordinates (`regionGen.ts`), so neighbours meet exactly; the border
-  is a mountain range or sea, with a pass or land bridge at the gate.
+  defined in world coordinates (`regionGen.ts`), so neighbours meet exactly. Border
+  kinds: open, river, hills, mountains, sea, and ocean at the wrap-around edge.
+- **Wrap-around**: regions are drawn at their nearest position around the focus
+  (`GlobalWorld.arrangeAround`); after crossing the ocean edge the world re-centres and
+  the camera moves by the same amount, so the switch is invisible.
+- **Trees and props** (`props.ts`): four tree species (pine, broadleaf, birch, palm)
+  chosen per region type and altitude and grown in stands, three rock shapes and two
+  berry bushes, each with a detailed model for close range and a simple one for distance,
+  plus per-object colour variation.
 - **Background generation**: full-detail regions are generated in a Web Worker
   (`regionWorker.ts`), so travelling never freezes the game.
-- **Large regions**: a heightfield covers each region (2 m or 4 m grid). The terrain is drawn
-  as 64 × 64-cell chunks with four levels of detail chosen by distance, and skirts hide seams.
+- **Detailed terrain**: a heightfield covers each region (1 m on Small, 2 m on Medium and
+  Large, 3 m on Huge), with metre-scale bumps. It is drawn as 16 × 16 chunks per region
+  with up to five levels of detail, skirts hide seams, and a shader adds fine ground
+  variation.
 - **Fog of war** (`fogOfWar.ts`): a 16 m grid per region (unexplored / explored / visible),
   uploaded as a texture and applied in the terrain, water and prop shaders.
 - **Resources at scale** (`ResourceField.ts`): trees, rocks and bushes live in flat typed

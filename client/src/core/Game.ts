@@ -182,7 +182,7 @@ export class Game {
         await this.camera.flyTo(from.toWorld(gate.x, gate.z), 1.3);
         await this.camera.flyTo(target.toWorld(entry.x, entry.z), 1.5);
         await load;
-        world.setFocus(target);
+        this.camera.shift(world.setFocus(target));
         world.scout(target, entry.x, entry.z);
         this.updateFog();
         this.regionUI.refresh(true);
@@ -190,7 +190,7 @@ export class Game {
       } else {
         await this.regionUI.setFade(true);
         await load;
-        world.setFocus(target);
+        this.camera.shift(world.setFocus(target));
         if (!target.full?.start) world.scout(target, 0, 0);
         this.updateFog();
         this.camera.jumpTo(world.landmark(target));

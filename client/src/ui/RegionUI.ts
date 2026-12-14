@@ -1,6 +1,7 @@
 import { Vector3, type PerspectiveCamera } from 'three';
 import { getMapType, type MapTypeId } from '@empire/shared';
 import type { GlobalWorld } from '../world/GlobalWorld';
+import { BORDER_LABELS } from '../world/WorldLayout';
 import { esc } from './html';
 
 const TYPE_COLORS: Record<MapTypeId, string> = {
@@ -89,7 +90,7 @@ export class RegionUI {
           el.className = `gate-label ${gate.kind}`;
           el.dataset.region = String(gate.to);
           el.innerHTML = `<span>${SIDE_ARROW[gate.side]}</span> ${esc(layout.label(to))}${to.homeOf !== null ? ' ★' : ''}`;
-          el.title = `${gate.kind === 'sea' ? 'Land bridge' : 'Mountain pass'} to ${layout.label(to)}`;
+          el.title = `${BORDER_LABELS[gate.kind]} to ${layout.label(to)}`;
           return { el, world: this.world.focus.toWorld(gate.x, gate.z).add(new Vector3(0, 40, 0)) };
         });
     this.labels.replaceChildren(...this.gateButtons.map((g) => g.el));
@@ -132,7 +133,7 @@ export class RegionUI {
           const region = this.world.regions[r.index]!;
           const explored = region.fog.exploredFraction;
           const isFocus = r.index === focus.index;
-          const adjacent = layout.ring(r, focus) === 1 && (r.rx === focus.rx || r.rz === focus.rz);
+          const adjacent = layout.isNeighbour(r, focus);
           const home = r.homeOf !== null;
           const mine = r.homeOf === this.localSlot;
           const classes = ['wm-cell', isFocus && 'focus', adjacent && 'adjacent', explored > 0 && 'explored', mine && 'mine']

@@ -1,18 +1,28 @@
-import { InstancedMesh, Group, Vector3, type BufferGeometry } from 'three';
+import { Color, InstancedBufferAttribute, InstancedMesh, Group, Vector3 } from 'three';
 import { RESOURCE_TYPES, type ResourceType } from '@empire/shared';
-import { propMaterial } from './props';
+import { PROP_VARIANTS, propMaterial, type PropLod } from './props';
 import type { ResourceArrays } from './regionGen';
+
+/** Detailed models are used within this distance of the camera (m). */
+const NEAR_DISTANCE = 220;
+
+interface Batch {
+  near: InstancedMesh;
+  far: InstancedMesh;
+}
 
 interface ChunkMeshes {
   center: Vector3;
   radius: number;
-  meshes: InstancedMesh[];
+  batches: Batch[];
 }
 
 /**
  * Every tree, rock and bush in a region, stored in flat typed arrays (a large
- * region has over 100,000) and drawn per chunk with one InstancedMesh per
- * resource type. Chunks beyond the view distance are hidden.
+ * region has over 100,000) and drawn per chunk, with one InstancedMesh per
+ * resource type and model variant. Each batch has a detailed version for nearby
+ * chunks and a simple one for distant chunks; both share one instance buffer.
+ * Chunks beyond the view distance are hidden.
  *
  * Positions are in the region's local coordinates. Each object has a stable id
  * (its index), which gathering will use to reduce `amount` and hide the instance.
@@ -23,10 +33,11 @@ export class ResourceField {
   readonly countByType: Record<ResourceType, number>;
   private readonly chunks: ChunkMeshes[] = [];
   private readonly localCamera = new Vector3();
+  private nearCount = 0;
 
   constructor(
     data: ResourceArrays,
-    geometries: Record<ResourceType, BufferGeometry>,
+    library: Record<ResourceType, PropLod[]>,
     regionSize: number,
     chunkSize: number,
   ) {
@@ -36,58 +47,118 @@ export class ResourceField {
 
     const half = regionSize / 2;
     const perSide = Math.ceil(regionSize / chunkSize);
-    const buckets: number[][][] = Array.from({ length: perSide * perSide }, () => RESOURCE_TYPES.map(() => []));
+    const key = (t: number, v: number) => t * 8 + v;
+    const buckets: Map<number, number[]>[] = Array.from({ length: perSide * perSide }, () => new Map());
     for (let i = 0; i < data.count; i++) {
       const t = data.type[i]!;
-      this.countByType[RESOURCE_TYPES[t]!]++;
+      const type = RESOURCE_TYPES[t]!;
+      this.countByType[type]++;
+      const v = Math.min(PROP_VARIANTS[type] - 1, data.variant[i]!);
       const cx = Math.min(perSide - 1, Math.max(0, Math.floor((data.x[i]! + half) / chunkSize)));
       const cz = Math.min(perSide - 1, Math.max(0, Math.floor((data.z[i]! + half) / chunkSize)));
-      buckets[cz * perSide + cx]![t]!.push(i);
+      const bucket = buckets[cz * perSide + cx]!;
+      let list = bucket.get(key(t, v));
+      if (!list) bucket.set(key(t, v), (list = []));
+      list.push(i);
     }
 
-    buckets.forEach((byType, chunkIndex) => {
+    const tint = new Color();
+    buckets.forEach((bucket, chunkIndex) => {
+      if (bucket.size === 0) return;
       const cx = chunkIndex % perSide;
       const cz = Math.floor(chunkIndex / perSide);
       const center = new Vector3(-half + (cx + 0.5) * chunkSize, 0, -half + (cz + 0.5) * chunkSize);
-      const meshes: InstancedMesh[] = [];
-      byType.forEach((indices, t) => {
-        if (indices.length === 0) return;
-        const type = RESOURCE_TYPES[t]!;
-        const mesh = new InstancedMesh(geometries[type], propMaterial, indices.length);
-        const m = mesh.instanceMatrix.array as Float32Array;
-        let ySum = 0;
-        indices.forEach((pi, k) => {
+      const batches: Batch[] = [];
+      let ySum = 0;
+      let n = 0;
+      for (const [k, indices] of bucket) {
+        const type = RESOURCE_TYPES[Math.floor(k / 8)]!;
+        const lod = library[type][k % 8]!;
+        const near = new InstancedMesh(lod.near, propMaterial, indices.length);
+        const matrices = near.instanceMatrix.array as Float32Array;
+        const colors = new Float32Array(indices.length * 3);
+        indices.forEach((pi, j) => {
           // Rotation around Y, uniform scale, translation, written directly.
           const s = data.scale[pi]!;
           const c = Math.cos(data.rotation[pi]!) * s;
           const sn = Math.sin(data.rotation[pi]!) * s;
-          m.set([c, 0, -sn, 0, 0, s, 0, 0, sn, 0, c, 0, data.x[pi]!, data.y[pi]!, data.z[pi]!, 1], k * 16);
+          matrices.set([c, 0, -sn, 0, 0, s, 0, 0, sn, 0, c, 0, data.x[pi]!, data.y[pi]!, data.z[pi]!, 1], j * 16);
+          variation(type, pi, tint);
+          colors.set([tint.r, tint.g, tint.b], j * 3);
           ySum += data.y[pi]!;
+          n++;
         });
-        mesh.instanceMatrix.needsUpdate = true;
-        mesh.computeBoundingSphere();
-        mesh.castShadow = type !== 'food';
-        mesh.receiveShadow = true;
-        mesh.matrixAutoUpdate = false;
-        mesh.name = `resources:${type}:${chunkIndex}`;
-        center.y = Math.max(center.y, ySum / indices.length);
-        meshes.push(mesh);
-        this.group.add(mesh);
-      });
-      if (meshes.length > 0) this.chunks.push({ center, radius: (chunkSize / 2) * Math.SQRT2, meshes });
+        near.instanceColor = new InstancedBufferAttribute(colors, 3);
+        near.instanceMatrix.needsUpdate = true;
+        near.computeBoundingSphere();
+
+        // The far version shares the same instance buffers.
+        const far = new InstancedMesh(lod.far, propMaterial, indices.length);
+        far.instanceMatrix = near.instanceMatrix;
+        far.instanceColor = near.instanceColor;
+        far.boundingSphere = near.boundingSphere;
+
+        for (const mesh of [near, far]) {
+          mesh.castShadow = type !== 'food';
+          mesh.receiveShadow = true;
+          mesh.matrixAutoUpdate = false;
+          mesh.name = `resources:${type}:${chunkIndex}`;
+          this.group.add(mesh);
+        }
+        batches.push({ near, far });
+      }
+      center.y = n > 0 ? ySum / n : 0;
+      this.chunks.push({ center, radius: (chunkSize / 2) * Math.SQRT2, batches });
     });
   }
 
-  /** Hide chunks beyond the view distance. Camera position is in world coordinates. */
+  /** Chunks currently drawn with detailed models. */
+  get detailedChunks(): number {
+    return this.nearCount;
+  }
+
+  /** Choose detailed, simple or hidden per chunk. Camera position is in world coordinates. */
   update(cameraWorld: Vector3, regionOffset: Vector3, drawDistance: number): void {
     const cam = this.localCamera.copy(cameraWorld).sub(regionOffset);
+    const nearDistance = Math.min(NEAR_DISTANCE, drawDistance);
+    let nearCount = 0;
     for (const chunk of this.chunks) {
-      const show = cam.distanceTo(chunk.center) - chunk.radius < drawDistance;
-      for (const mesh of chunk.meshes) mesh.visible = show;
+      const d = cam.distanceTo(chunk.center) - chunk.radius;
+      const near = d < nearDistance;
+      const far = !near && d < drawDistance;
+      if (near) nearCount++;
+      for (const b of chunk.batches) {
+        b.near.visible = near;
+        b.far.visible = far;
+      }
     }
+    this.nearCount = nearCount;
   }
 
   dispose(): void {
-    for (const chunk of this.chunks) for (const mesh of chunk.meshes) mesh.dispose();
+    for (const chunk of this.chunks) {
+      for (const b of chunk.batches) {
+        b.near.dispose();
+        b.far.dispose();
+      }
+    }
   }
+}
+
+/** Small per-object colour differences so no two trees or rocks look identical. */
+function variation(type: ResourceType, index: number, out: Color): Color {
+  let h = Math.imul(index ^ 0x9e3779b9, 2654435761) >>> 0;
+  const rand = () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822519) >>> 0;
+    return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+  };
+  const light = type === 'wood' ? 0.8 + rand() * 0.32 : 0.86 + rand() * 0.24;
+  out.setRGB(light, light, light);
+  if (type === 'wood') {
+    // Some trees a little more yellow, some a little more blue-green.
+    const warm = (rand() - 0.5) * 0.14;
+    out.r *= 1 + warm;
+    out.b *= 1 - warm;
+  }
+  return out;
 }
