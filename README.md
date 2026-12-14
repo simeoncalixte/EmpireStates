@@ -18,9 +18,9 @@ first-person game.
 ### Vision
 
 - **Stone Age to the future.** Every game starts with a handful of people, huts and a
-  fire. Players advance through epochs (Stone, Bronze, Iron, Medieval, Industrial,
-  Modern, and on into the future), and each one changes both the army and the city:
-  villages become walled towns, then factory cities, then modern metropolises.
+  fire. Players advance through eras based on real historical periods, and each one
+  changes both the army and the city: villages become walled towns, then factory cities,
+  then modern metropolises. See [Eras and the technology tree](#eras-and-the-technology-tree).
 - **A city that matters.** The city is a real simulation, not just a unit factory.
   Road layout, housing, food, and services decide how productive and happy the
   population is, and a well-planned city is what wins wars.
@@ -46,6 +46,52 @@ first-person game.
 5. **History has a face.** A dynasty system lets players carry on through an heir when
    their leader dies or an era passes, so each epoch has a new character to play.
 
+### Eras and the technology tree
+
+An era doesn't last a fixed amount of time. **It lasts until a civilization has achieved
+what that era's technology tree requires**, so a focused player can move on quickly while
+a struggling one stays longer. Eras follow real historical periods, and the tree is
+grounded in what people actually discovered, believed and built in each one.
+
+The tree is more than inventions. Each era has requirements across several branches:
+
+| Branch | Covers |
+| --- | --- |
+| **Technology** | tools, materials, agriculture, construction, energy, medicine |
+| **Religion and belief** | belief systems, rituals, sacred sites, religious institutions |
+| **Law and governance** | leadership, law codes, rights, administration, forms of government |
+| **Economy and trade** | exchange, money, markets, banking, labour, industry |
+| **Society and culture** | language, writing, education, art, social organization |
+| **Military** | weapons, armour, tactics, fortifications, logistics |
+
+Planned eras, with examples of historically based items:
+
+| Era | Approx. period | Example items |
+| --- | --- | --- |
+| Paleolithic | before ~10,000 BCE | controlled fire, stone tools, hunting and gathering, burial rites, kin-group elders, gift exchange |
+| Neolithic | ~10,000–3,300 BCE | farming, animal domestication, pottery, permanent villages, ancestor and fertility worship, chiefdoms, food surpluses and storage |
+| Bronze Age | ~3,300–1,200 BCE | bronze smelting, the wheel, writing (cuneiform, hieroglyphs), temple priesthoods, written law codes (Ur-Nammu, Hammurabi), city-states, silver by weight as money |
+| Iron Age | ~1,200–500 BCE | iron working, alphabets, coinage, early empires, new philosophies and religions, standing armies |
+| Classical | ~500 BCE–500 CE | engineering (aqueducts, roads), philosophy, codified civil law, republics and empires, long-distance trade routes |
+| Medieval | ~500–1500 | feudalism, guilds, monasteries and universities, charters of rights (Magna Carta), castles, banking houses |
+| Early Modern | ~1500–1750 | printing, navigation and exploration, gunpowder armies, joint-stock companies, the Reformation, scientific method |
+| Industrial | ~1750–1900 | steam power, factories, railways, labour laws, central banks, mass education |
+| Modern | ~1900–1990 | electricity, flight, mass media, welfare states, international institutions, mechanised warfare |
+| Information | ~1990–present | computing, the internet, global finance, digital rights |
+| Future | speculative | clearly marked as imagined: what could come next |
+
+Design rules for the tree:
+
+- **Advancing requires items from several branches,** not just technology. A civilization
+  that builds iron weapons but has no laws or economy to support them can't move on.
+- **Prerequisites follow history.** You need farming before cities, writing before law
+  codes, and coinage before banking.
+- **Some items are required to advance and others are optional**, giving bonuses or
+  unlocking buildings and units, so civilizations can develop differently.
+- **Religions, laws and economic systems are shown respectfully and accurately** as parts
+  of how societies worked, without ranking real faiths or cultures against each other.
+- **Defined as data** in `shared/` so historians and designers can review and extend it.
+
 ### Technical goals
 
 - **Scale:** hundreds of villagers and units on screen early, aiming for thousands in
@@ -70,7 +116,10 @@ multiplayer battles come once that core is fun.
 - **Pacing in multiplayer:** city-builders are slow and RTS games are fast. Options include
   slower match speeds, a pausable planning layer, or safe core cities with fighting at
   the borders.
-- **How long an epoch lasts,** and how the dynasty system handles the passage of centuries.
+- **How the dynasty system handles the passage of time,** since an era can span centuries
+  of history but only part of a match.
+- **Whether every civilization follows the same tree,** or whether regions get their own
+  historical paths (for example different writing systems, religions or legal traditions).
 - **Match size:** how many players per game, and on how big a map.
 
 ## Stack
