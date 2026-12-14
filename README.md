@@ -101,8 +101,13 @@ Design rules for the tree:
   server runs the shared simulation, and seeded maps keep every player's world identical.
 - **Data-driven content:** resources, buildings, units and epochs are defined as data in
   `shared/`, so new content doesn't need engine changes.
-- **Replaceable art:** placeholder props are generated in code, and real glTF models can
-  replace them later without changing gameplay code.
+- **Art direction: mid-to-high poly, not low-poly.** Detailed, realistic-leaning models
+  with PBR materials, built to hold up close in first person. The current flat-shaded
+  props are temporary placeholders generated in code.
+- **Detailed art at RTS scale:** every model ships with levels of detail (LODs) swapped by
+  distance, distant trees become impostors, and assets use glTF with meshopt/Draco
+  compression and KTX2 textures. Instanced rendering keeps repeated objects cheap.
+  Polygon and texture budgets are set by benchmarking on an Apple Silicon Mac.
 
 ### How we get there
 
@@ -131,7 +136,7 @@ multiplayer battles come once that core is fun.
 | Client dev server / build | [Vite](https://vite.dev) |
 | Multiplayer server | Node.js + [ws](https://github.com/websockets/ws) |
 | Shared code | `@empire/shared`: protocol, resource and building definitions |
-| Planned | Rapier (physics), recast-navigation-js (pathfinding) |
+| Planned | Rapier (physics), recast-navigation-js (pathfinding), glTF + KTX2 asset pipeline |
 
 ## Getting started (macOS)
 
