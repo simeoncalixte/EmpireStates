@@ -12,6 +12,7 @@ import type { NetClient } from '../net/NetClient';
 import { DebugOverlay } from '../ui/DebugOverlay';
 import { RegionUI } from '../ui/RegionUI';
 import { TestUnits, type UnitGroup } from '../units/TestUnits';
+import { worldTime } from '../world/fogOfWar';
 import { GlobalWorld } from '../world/GlobalWorld';
 import type { Region, WorldPlayer } from '../world/Region';
 import type { ProgressFn } from '../world/regionGen';
@@ -225,6 +226,7 @@ export class Game {
   /** One rendered frame: per-frame input, camera, then draw. */
   private frame(_alpha: number, frameDt: number): void {
     this.overlay.begin();
+    worldTime.value = performance.now() / 1000;
 
     if (!this.paused) {
       if (this.input.wasPressed('Escape')) this.onPauseRequested?.();

@@ -1,7 +1,6 @@
 import { Group, Mesh, MeshStandardMaterial, PlaneGeometry, Vector3, type Camera, type Object3D } from 'three';
 import type { MatchSettings } from '@empire/shared';
-import { applyFogOfWar, bindFog, createFogUniforms } from './fogOfWar';
-import { propMaterial } from './props';
+import { bindFog, sharedPropFog } from './fogOfWar';
 import { Region, type WorldPlayer } from './Region';
 import type { ProgressFn } from './regionGen';
 import { RegionGenerator } from './RegionGenerator';
@@ -38,7 +37,6 @@ export class GlobalWorld {
   onRegionLoaded: ((region: Region) => void) | null = null;
 
   private readonly generator: RegionGenerator;
-  private readonly propFog = createFogUniforms();
   private readonly recent: Region[] = [];
   private readonly loadedOnce = new Set<number>();
   private readonly lowResShown = new Map<number, Object3D>();
@@ -53,7 +51,6 @@ export class GlobalWorld {
     this.focus = this.home;
     this.arrangeAround(this.home);
     this.generator = new RegionGenerator(this.layout);
-    applyFogOfWar(propMaterial, this.propFog);
 
     // Sea floor under everything, so open sea reads as ocean; it follows the focus.
     const size = this.layout.regionSize * 9;
@@ -135,7 +132,7 @@ export class GlobalWorld {
     this.focus = region;
     this.arrangeAround(region);
     this.root.add(region.full.group);
-    bindFog(this.propFog, region.fog, region.offset.x, region.offset.z);
+    bindFog(sharedPropFog, region.fog, region.offset.x, region.offset.z);
     this.seabed.position.set(region.offset.x, -45, region.offset.z);
     this.remember(region);
 
@@ -191,8 +188,7 @@ export class GlobalWorld {
     for (const r of this.regions) r.dispose();
     this.seabed.geometry.dispose();
     this.seabed.material.dispose();
-    propMaterial.onBeforeCompile = () => {};
-    propMaterial.needsUpdate = true;
+    sharedPropFog.uFogOn.value = 0;
   }
 
   private showLowRes(region: Region, cells: number): void {

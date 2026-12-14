@@ -121,6 +121,12 @@ export interface FogUniforms {
   uFogOn: IUniform<number>;
 }
 
+/** Seconds since start, shared by every animated material (wind, water). */
+export const worldTime: IUniform<number> = { value: 0 };
+
+/** Fog uniforms shared by all prop materials, pointed at the focused region. */
+export const sharedPropFog: FogUniforms = createFogUniforms();
+
 export function createFogUniforms(): FogUniforms {
   return {
     uFogTex: { value: null },
@@ -157,13 +163,38 @@ float vnoise( vec2 p ) {
  * Patch a standard three.js material so it darkens unexplored ground and dims
  * explored-but-unseen ground, by sampling the fog texture at each pixel's world position.
  */
-export function applyFogOfWar(material: Material, uniforms: FogUniforms, options: { groundDetail?: boolean } = {}): void {
+export function applyFogOfWar(
+  material: Material,
+  uniforms: FogUniforms,
+  options: { groundDetail?: boolean; wind?: boolean } = {},
+): void {
   const detail = options.groundDetail === true;
+  const wind = options.wind === true;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
+    shader.uniforms.uTime = worldTime;
+    let vertex = shader.vertexShader;
+    if (wind) {
+      // Whole trees lean with gusts (more toward the top); leaves flutter.
+      vertex = vertex.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          vec3 ip = vec3( 0.0 );
+          #ifdef USE_INSTANCING
+            ip = instanceMatrix[ 3 ].xyz;
+          #endif
+          float lift = max( 0.0, position.y - 1.5 );
+          float gust = sin( uTime * 1.1 + ip.x * 0.045 + ip.z * 0.06 ) * 0.022 + sin( uTime * 2.3 + ip.x * 0.11 ) * 0.01;
+          transformed.x += gust * lift;
+          transformed.z += gust * 0.6 * lift;
+          transformed += normal * sin( uTime * 6.5 + position.x * 3.7 + position.z * 2.9 + ip.x ) * 0.035;
+        }`,
+      );
+    }
     shader.vertexShader =
-      'uniform vec2 uFogOrigin;\nuniform float uFogSize;\nvarying vec2 vFowUv;\nvarying vec2 vWorldXZ;\n' +
-      shader.vertexShader.replace(
+      'uniform vec2 uFogOrigin;\nuniform float uFogSize;\nuniform float uTime;\nvarying vec2 vFowUv;\nvarying vec2 vWorldXZ;\n' +
+      vertex.replace(
         '#include <project_vertex>',
         `#include <project_vertex>
         {
@@ -208,6 +239,6 @@ export function applyFogOfWar(material: Material, uniforms: FogUniforms, options
         #include <fog_fragment>`,
       );
   };
-  material.customProgramCacheKey = () => (detail ? 'fog-of-war+detail' : 'fog-of-war');
+  material.customProgramCacheKey = () => `fog-of-war${detail ? '+detail' : ''}${wind ? '+wind' : ''}`;
   material.needsUpdate = true;
 }

@@ -7,7 +7,6 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
-  PlaneGeometry,
   Vector3,
   type BufferGeometry,
 } from 'three';
@@ -25,6 +24,7 @@ import {
 } from './props';
 import { buildLowResGeometry, createRegionTerrain, type RegionData, type RegionTerrain } from './regionGen';
 import { ResourceField } from './ResourceField';
+import { createDepthTexture, createWater } from './water';
 import { TerrainRenderer } from './TerrainRenderer';
 import type { Gate, RegionInfo, WorldLayout } from './WorldLayout';
 
@@ -81,7 +81,7 @@ export class Region {
   full: RegionFull | null = null;
 
   private terrainFns: RegionTerrain | null = null;
-  private lowRes: { group: Group; cells: number; material: MeshStandardMaterial; waterMaterial: MeshStandardMaterial } | null = null;
+  private lowRes: { group: Group; cells: number; material: MeshStandardMaterial; water: { dispose(): void } } | null = null;
   private readonly lowResGeometries = new Map<number, BufferGeometry>();
 
   constructor(
@@ -134,17 +134,28 @@ export class Region {
     if (!this.lowRes) {
       const material = new MeshStandardMaterial({ vertexColors: true, roughness: 1 });
       applyFogOfWar(material, this.fogUniforms, { groundDetail: true });
-      const waterMaterial = createWaterMaterial();
-      applyFogOfWar(waterMaterial, this.fogUniforms);
       const group = new Group();
       group.name = `lowres:${this.info.code}`;
       group.position.copy(this.offset);
       const ground = new Mesh(geometry, material);
       ground.name = 'ground';
-      const water = new Mesh(waterPlane(this.layout.regionSize), waterMaterial);
-      water.position.y = this.terrain.gen.waterLevel;
+      const terrain = this.terrain;
+      const depth = createDepthTexture((x, z) => terrain.height(x, z), this.layout.regionSize, 96, terrain.gen.waterLevel);
+      const water = createWater({
+        size: this.layout.regionSize,
+        segments: 32,
+        waveScale: waveScaleFor(this.info.type),
+        depth,
+        fog: this.fogUniforms,
+        level: terrain.gen.waterLevel,
+      });
       group.add(ground, water);
-      this.lowRes = { group, cells, material, waterMaterial };
+      this.lowRes = {
+        group,
+        cells,
+        material,
+        water: { dispose: () => { depth.dispose(); water.material.dispose(); } },
+      };
     } else {
       (this.lowRes.group.getObjectByName('ground') as Mesh).geometry = geometry;
       this.lowRes.cells = cells;
@@ -172,7 +183,7 @@ export class Region {
     this.disposeFull();
     for (const g of this.lowResGeometries.values()) g.dispose();
     this.lowRes?.material.dispose();
-    this.lowRes?.waterMaterial.dispose();
+    this.lowRes?.water.dispose();
     this.fog.dispose();
   }
 }
@@ -205,15 +216,19 @@ export class RegionFull {
     applyFogOfWar(this.terrain.material, region.fogUniforms, { groundDetail: true });
     this.resources = new ResourceField(data.resources, geometries().resources, layout.regionSize, this.terrain.chunkWorldSize);
 
-    const waterMaterial = createWaterMaterial();
-    applyFogOfWar(waterMaterial, region.fogUniforms);
-    const water = new Mesh(waterPlane(layout.regionSize), waterMaterial);
-    water.position.y = terrainFns.gen.waterLevel;
-    water.receiveShadow = true;
-    water.name = 'water';
+    const field = this.field;
+    const depth = createDepthTexture((x, z) => field.heightAt(x, z), layout.regionSize, 256, terrainFns.gen.waterLevel);
+    const water = createWater({
+      size: layout.regionSize,
+      segments: 320,
+      waveScale: waveScaleFor(info.type),
+      depth,
+      fog: region.fogUniforms,
+      level: terrainFns.gen.waterLevel,
+    });
 
     this.group.add(this.terrain.group, this.resources.group, water);
-    this.disposables.push(this.terrain, this.resources, waterMaterial);
+    this.disposables.push(this.terrain, this.resources, depth, water.material);
 
     for (const gate of region.gates) this.addGateMarker(gate);
 
@@ -329,22 +344,7 @@ export class RegionFull {
   }
 }
 
-const waterGeometries = new Map<number, BufferGeometry>();
-function waterPlane(size: number): BufferGeometry {
-  let g = waterGeometries.get(size);
-  if (!g) {
-    g = new PlaneGeometry(size, size).rotateX(-Math.PI / 2);
-    waterGeometries.set(size, g);
-  }
-  return g;
-}
-
-function createWaterMaterial(): MeshStandardMaterial {
-  return new MeshStandardMaterial({
-    color: 0x3f86c2,
-    transparent: true,
-    opacity: 0.84,
-    roughness: 0.12,
-    metalness: 0.1,
-  });
+/** Open sea gets full ocean swell; lakes and rivers get gentle waves. */
+function waveScaleFor(type: RegionInfo['type']): number {
+  return type === 'ocean' ? 1 : type === 'archipelago' || type === 'coast' ? 0.75 : 0.3;
 }

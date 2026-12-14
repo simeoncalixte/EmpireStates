@@ -1,14 +1,14 @@
 import { Color, InstancedBufferAttribute, InstancedMesh, Group, Vector3 } from 'three';
 import { RESOURCE_TYPES, type ResourceType } from '@empire/shared';
-import { PROP_VARIANTS, propMaterial, type PropLod } from './props';
+import { PROP_VARIANTS, type PropLod, type PropPart } from './props';
 import type { ResourceArrays } from './regionGen';
 
 /** Detailed models are used within this distance of the camera (m). */
 const NEAR_DISTANCE = 220;
 
 interface Batch {
-  near: InstancedMesh;
-  far: InstancedMesh;
+  near: InstancedMesh[];
+  far: InstancedMesh[];
 }
 
 interface ChunkMeshes {
@@ -74,8 +74,8 @@ export class ResourceField {
       for (const [k, indices] of bucket) {
         const type = RESOURCE_TYPES[Math.floor(k / 8)]!;
         const lod = library[type][k % 8]!;
-        const near = new InstancedMesh(lod.near, propMaterial, indices.length);
-        const matrices = near.instanceMatrix.array as Float32Array;
+        const first = new InstancedMesh(lod.near[0]!.geometry, lod.near[0]!.material, indices.length);
+        const matrices = first.instanceMatrix.array as Float32Array;
         const colors = new Float32Array(indices.length * 3);
         indices.forEach((pi, j) => {
           // Rotation around Y, uniform scale, translation, written directly.
@@ -88,24 +88,28 @@ export class ResourceField {
           ySum += data.y[pi]!;
           n++;
         });
-        near.instanceColor = new InstancedBufferAttribute(colors, 3);
-        near.instanceMatrix.needsUpdate = true;
-        near.computeBoundingSphere();
+        first.instanceColor = new InstancedBufferAttribute(colors, 3);
+        first.instanceMatrix.needsUpdate = true;
+        first.computeBoundingSphere();
 
-        // The far version shares the same instance buffers.
-        const far = new InstancedMesh(lod.far, propMaterial, indices.length);
-        far.instanceMatrix = near.instanceMatrix;
-        far.instanceColor = near.instanceColor;
-        far.boundingSphere = near.boundingSphere;
-
-        for (const mesh of [near, far]) {
+        // Every part (trunk, foliage...) of both versions shares the same instance buffers.
+        const make = (part: PropPart, reuse?: InstancedMesh): InstancedMesh => {
+          const mesh = reuse ?? new InstancedMesh(part.geometry, part.material, indices.length);
+          mesh.instanceMatrix = first.instanceMatrix;
+          mesh.instanceColor = first.instanceColor;
+          mesh.boundingSphere = first.boundingSphere;
+          if (part.depthMaterial) mesh.customDepthMaterial = part.depthMaterial;
           mesh.castShadow = type !== 'food';
           mesh.receiveShadow = true;
           mesh.matrixAutoUpdate = false;
           mesh.name = `resources:${type}:${chunkIndex}`;
           this.group.add(mesh);
-        }
-        batches.push({ near, far });
+          return mesh;
+        };
+        batches.push({
+          near: lod.near.map((part, i) => make(part, i === 0 ? first : undefined)),
+          far: lod.far.map((part) => make(part)),
+        });
       }
       center.y = n > 0 ? ySum / n : 0;
       this.chunks.push({ center, radius: (chunkSize / 2) * Math.SQRT2, batches });
@@ -128,8 +132,8 @@ export class ResourceField {
       const far = !near && d < drawDistance;
       if (near) nearCount++;
       for (const b of chunk.batches) {
-        b.near.visible = near;
-        b.far.visible = far;
+        for (const mesh of b.near) mesh.visible = near;
+        for (const mesh of b.far) mesh.visible = far;
       }
     }
     this.nearCount = nearCount;
@@ -138,8 +142,7 @@ export class ResourceField {
   dispose(): void {
     for (const chunk of this.chunks) {
       for (const b of chunk.batches) {
-        b.near.dispose();
-        b.far.dispose();
+        for (const mesh of [...b.near, ...b.far]) mesh.dispose();
       }
     }
   }

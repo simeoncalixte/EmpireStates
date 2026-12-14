@@ -11,9 +11,9 @@ import {
   WebGLRenderer,
 } from 'three';
 import type { GraphicsProfile } from '../app/settings';
+import { SUN_DIRECTION } from '../world/water';
 
 const SKY_COLOR = 0x9cc3e0;
-const SUN_DIRECTION = new Vector3(0.55, 0.85, 0.38).normalize();
 /** Half-width of the area around the camera's focus that gets shadows (m). */
 const SHADOW_EXTENT = 190;
 

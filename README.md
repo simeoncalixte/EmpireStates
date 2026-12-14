@@ -395,10 +395,14 @@ shared/                 code used by both client and server
 - **Wrap-around**: regions are drawn at their nearest position around the focus
   (`GlobalWorld.arrangeAround`); after crossing the ocean edge the world re-centres and
   the camera moves by the same amount, so the switch is invisible.
-- **Trees and props** (`props.ts`): four tree species (pine, broadleaf, birch, palm)
-  chosen per region type and altitude and grown in stands, three rock shapes and two
-  berry bushes, each with a detailed model for close range and a simple one for distance,
-  plus per-object colour variation.
+- **Trees and props** (`props.ts`, `textures.ts`): four tree species (pine, broadleaf,
+  birch, palm) chosen per region type and altitude and grown in stands. Trees use textured
+  bark trunks and alpha-cut foliage cards (painted leaves, needle sprays and palm fronds)
+  that sway in the wind and cast leafy shadows; each has a detailed and a simple version.
+  Rocks and berry bushes have variants too, plus per-object colour variation.
+- **Water** (`water.ts`): Gerstner-wave swell on open sea and gentle waves on lakes,
+  animated ripples, Fresnel sky reflection, sun glint, colour by depth (from a per-region
+  depth texture) and foam along shores and reefs.
 - **Background generation**: full-detail regions are generated in a Web Worker
   (`regionWorker.ts`), so travelling never freezes the game.
 - **Detailed terrain**: a heightfield covers each region (1 m on Small, 2 m on Medium and
