@@ -1,4 +1,4 @@
-import { Raycaster, Vector2, type Object3D } from 'three';
+import { Raycaster, Vector2, Vector3, type Object3D } from 'three';
 import {
   BUILDING_DEFS,
   RESOURCE_INFO,
@@ -9,6 +9,8 @@ import {
 } from '@empire/shared';
 import { GRAPHICS_PROFILES, type Settings } from '../app/settings';
 import type { NetClient } from '../net/NetClient';
+import { FirstPersonController } from '../player/FirstPersonController';
+import { LeaderModel } from '../player/LeaderModel';
 import { DebugOverlay } from '../ui/DebugOverlay';
 import { RegionUI } from '../ui/RegionUI';
 import { TestUnits, type UnitGroup } from '../units/TestUnits';
@@ -43,7 +45,7 @@ const SIM_RATE = 30;
 /** Fog of war is recomputed this often (seconds). */
 const FOG_INTERVAL = 0.25;
 /** Vision radius of buildings, units and scouting parties (m). */
-const VISION = { building: 170, unit: 28, scout: 260 };
+const VISION = { building: 170, unit: 28, scout: 260, leader: 90 };
 const RIVAL_COLOR = '#29a3d6';
 
 /**
@@ -69,6 +71,13 @@ export class Game {
   private readonly ndc = new Vector2();
   private drawDistance: number;
   private paused = false;
+  private settings: Settings;
+  /** The player's leader: always in the world; you can see through their eyes (F). */
+  private leader: LeaderModel;
+  private readonly walker: FirstPersonController;
+  private firstPerson = false;
+  private readonly fpHint = document.createElement('div');
+  private readonly crosshair = document.createElement('div');
   private traveling = false;
   private fogTimer = 0;
   private panelTimer = 0;
@@ -94,7 +103,22 @@ export class Game {
 
     this.units = config.testUnits > 0 ? this.createTestUnits(config.testUnits) : null;
 
+    // The leader stands by the fire in the home village.
+    this.settings = settings;
+    this.walker = new FirstPersonController(world);
+    const home = world.landmark(world.home);
+    this.walker.position.set(home.x + 2.6, world.heightAt(home.x + 2.6, home.z + 3.2), home.z + 3.2);
+    this.walker.yaw = Math.PI * 0.8;
+    this.leader = this.createLeader();
+    this.fpHint.className = 'fp-hint';
+    this.fpHint.textContent = 'Click to look around · WASD move · Shift run · Space jump · F overhead view';
+    this.fpHint.hidden = true;
+    this.crosshair.className = 'crosshair';
+    this.crosshair.hidden = true;
+    render.canvas.addEventListener('click', this.onCanvasClick);
+
     this.regionUI = new RegionUI(world, config.localSlot, (index) => void this.travelTo(index));
+    document.querySelector('.region-ui')?.append(this.fpHint, this.crosshair);
     this.regionUI.refresh(false);
     this.regionUI.setStatus('');
     this.overlay = new DebugOverlay(() => this.debugText(), settings.showDebugPanel);
@@ -140,14 +164,28 @@ export class Game {
   }
 
   applySettings(settings: Settings): void {
+    if (this.leader && settings.leaderBody !== this.settings.leaderBody) {
+      this.settings = settings;
+      this.leader.root.removeFromParent();
+      this.leader.dispose();
+      this.leader = this.createLeader();
+      this.leader.setFirstPerson(this.firstPerson);
+    }
+    this.settings = settings;
     const profile = GRAPHICS_PROFILES[settings.graphics];
     this.render.applyGraphics(profile, settings.fov);
+    this.setCameraRange();
     this.drawDistance = profile.drawDistance;
     this.overlay.setVisible(settings.showDebugPanel);
   }
 
   dispose(): void {
     this.loop.stop();
+    this.input.exitPointerLock();
+    this.render.canvas.removeEventListener('click', this.onCanvasClick);
+    this.fpHint.remove();
+    this.crosshair.remove();
+    this.leader.dispose();
     this.camera.dispose();
     this.overlay.dispose();
     this.regionUI.dispose();
@@ -166,6 +204,7 @@ export class Game {
     const from = world.focus;
     const target = world.regions[index];
     if (!target || this.traveling || target === from) return;
+    if (this.firstPerson) this.setFirstPerson(false);
     this.traveling = true;
     const name = world.layout.label(target.info);
     this.regionUI.refresh(true);
@@ -183,16 +222,18 @@ export class Game {
         await this.camera.flyTo(from.toWorld(gate.x, gate.z), 1.3);
         await this.camera.flyTo(target.toWorld(entry.x, entry.z), 1.5);
         await load;
-        this.camera.shift(world.setFocus(target));
+        this.shiftWorld(world.setFocus(target));
         world.scout(target, entry.x, entry.z);
+        this.placeLeader(target.toWorld(entry.x, entry.z));
         this.updateFog();
         this.regionUI.refresh(true);
         await this.camera.flyTo(world.landmark(target), 1.4);
       } else {
         await this.regionUI.setFade(true);
         await load;
-        this.camera.shift(world.setFocus(target));
+        this.shiftWorld(world.setFocus(target));
         if (!target.full?.start) world.scout(target, 0, 0);
+        this.placeLeader(world.landmark(target).add(new Vector3(3, 0, 3)));
         this.updateFog();
         this.camera.jumpTo(world.landmark(target));
         await this.regionUI.setFade(false);
@@ -232,11 +273,23 @@ export class Game {
       if (this.input.wasPressed('Escape')) this.onPauseRequested?.();
       if (this.input.wasPressed('Backquote')) this.overlay.toggle();
       if (this.input.wasPressed('KeyM')) this.regionUI.togglePanel();
-      if (this.input.click && !this.traveling) this.handleClick(this.input.click.x, this.input.click.y);
+      if (this.input.wasPressed('KeyF') && !this.traveling) this.setFirstPerson(!this.firstPerson);
+      if (this.input.click && !this.traveling && !this.firstPerson) this.handleClick(this.input.click.x, this.input.click.y);
     }
-    this.camera.update();
+    if (this.firstPerson && !this.paused) {
+      this.walker.update(frameDt, this.input, this.settings);
+      this.walker.applyCamera(this.render.camera, this.leader.eyeHeight);
+    } else if (!this.firstPerson) {
+      this.camera.update();
+    }
+    this.leader.root.position.copy(this.walker.position);
+    this.leader.root.rotation.y = this.walker.yaw + Math.PI;
+    this.leader.update(this.paused ? 0 : frameDt, this.firstPerson ? this.walker.speed : 0);
+    const locked = this.input.pointerLocked;
+    this.fpHint.hidden = !this.firstPerson || locked || this.paused;
+    this.crosshair.hidden = !this.firstPerson || !locked || this.paused;
     this.world.update(this.render.camera, this.drawDistance);
-    this.render.follow(this.camera.focus, this.drawDistance);
+    this.render.follow(this.firstPerson ? this.walker.position : this.camera.focus, this.drawDistance);
     const homeFog = this.world.home.fog;
     this.units?.syncInstances((x, z) => homeFog.isVisible(x, z));
     const canvas = this.render.canvas;
@@ -251,6 +304,52 @@ export class Game {
     this.render.render();
     this.overlay.end();
     this.input.endFrame();
+  }
+
+  /** Switch between the overhead view and seeing through the leader's eyes. */
+  private setFirstPerson(on: boolean): void {
+    this.firstPerson = on;
+    this.leader.setFirstPerson(on);
+    if (on) {
+      this.walker.faceLike(this.render.camera);
+      this.camera.enabled = false;
+    } else {
+      this.input.exitPointerLock();
+      const p = this.walker.position;
+      const back = new Vector3(Math.sin(this.walker.yaw), 0, Math.cos(this.walker.yaw)).multiplyScalar(14);
+      this.camera.lookAtFrom(new Vector3(p.x, p.y + 1.5, p.z), new Vector3(p.x + back.x, p.y + 7, p.z + back.z));
+      this.camera.enabled = !this.paused;
+    }
+    this.setCameraRange();
+  }
+
+  /** A close near plane in first person (so your hands don't clip), a far one overhead. */
+  private setCameraRange(): void {
+    const camera = this.render.camera;
+    camera.near = this.firstPerson ? 0.05 : 0.5;
+    camera.far = this.firstPerson ? 8000 : 20000;
+    camera.updateProjectionMatrix();
+  }
+
+  private onCanvasClick = (): void => {
+    if (this.firstPerson && !this.paused && !this.input.pointerLocked) this.input.requestPointerLock();
+  };
+
+  private placeLeader(at: Vector3): void {
+    this.walker.position.set(at.x, this.world.heightAt(at.x, at.z), at.z);
+  }
+
+  /** The world re-centred (after crossing the ocean edge): move everything that lives in world space. */
+  private shiftWorld(by: Vector3): void {
+    this.camera.shift(by);
+    this.walker.position.add(by);
+  }
+
+  private createLeader(): LeaderModel {
+    const local = this.config.players.find((p) => p.slot === this.config.localSlot);
+    const leader = new LeaderModel(this.settings.leaderBody, local?.empireId ?? 'roman');
+    this.render.scene.add(leader.root);
+    return leader;
   }
 
   /** Clicking a neighbouring region's land travels there. */
@@ -271,12 +370,14 @@ export class Game {
     for (const region of this.world.regions) {
       const ownBuildings = region.full?.buildings.filter((b) => b.owner === local) ?? [];
       const isHome = region === this.world.home;
-      if (!isHome && ownBuildings.length === 0 && region.scoutPoints.length === 0) continue;
+      const isFocus = region === this.world.focus;
+      if (!isHome && !isFocus && ownBuildings.length === 0 && region.scoutPoints.length === 0) continue;
       const fog = region.fog;
       fog.beginVision();
       for (const b of ownBuildings) fog.reveal(b.position.x, b.position.z, VISION.building);
       for (const [sx, sz] of region.scoutPoints) fog.reveal(sx, sz, VISION.scout);
       if (isHome) this.units?.forEachOwn((ux, uz) => fog.reveal(ux, uz, VISION.unit));
+      if (isFocus) fog.reveal(this.walker.position.x - region.offset.x, this.walker.position.z - region.offset.z, VISION.leader);
       fog.commit();
     }
   }
@@ -349,8 +450,8 @@ export class Game {
       for (const p of cfg.players) lines.push(`  ${p.slot === cfg.localSlot ? '▶' : '·'} ${p.name}`);
     }
     lines.push('');
-    lines.push('drag: rotate · right-drag: pan · scroll: zoom');
-    lines.push('click a gate or region: travel · M: map');
+    lines.push(this.firstPerson ? 'first person · F: overhead view' : 'drag: rotate · right-drag: pan · scroll: zoom');
+    lines.push('F: leader view · click a gate: travel · M: map');
     lines.push('esc: menu · `: panel');
     return lines.join('\n');
   }

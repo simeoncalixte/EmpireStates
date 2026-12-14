@@ -418,6 +418,14 @@ export class App {
           <input id="set-name" class="input" maxlength="24" value="${esc(s.playerName)}" />
         </div>
         <div class="setting">
+          <span class="field-label">Your leader</span>
+          <div class="chips">
+            ${(['man', 'woman'] as const)
+              .map((b) => `<button type="button" class="chip ${b === s.leaderBody ? 'selected' : ''}" data-body="${b}">${b === 'man' ? 'Man' : 'Woman'}</button>`)
+              .join('')}
+          </div>
+        </div>
+        <div class="setting">
           <span class="field-label">Graphics quality</span>
           <div class="chips">
             ${(Object.keys(GRAPHICS_PROFILES) as GraphicsQuality[])
@@ -589,6 +597,11 @@ export class App {
 
       case 'settings': {
         let graphics = this.settings.graphics;
+        let leaderBody = this.settings.leaderBody;
+        on('[data-body]', 'click', (el) => {
+          leaderBody = el.dataset.body as Settings['leaderBody'];
+          $$('[data-body]').forEach((c) => c.classList.toggle('selected', c.dataset.body === leaderBody));
+        });
         on('[data-graphics]', 'click', (el) => {
           graphics = el.dataset.graphics as GraphicsQuality;
           $$('[data-graphics]').forEach((c) => c.classList.toggle('selected', c.dataset.graphics === graphics));
@@ -601,6 +614,7 @@ export class App {
           e.preventDefault();
           this.updateSettings({
             playerName: $<HTMLInputElement>('#set-name')!.value,
+            leaderBody,
             graphics,
             fov: Number(fov.value),
             mouseSensitivity: Number(sens.value),

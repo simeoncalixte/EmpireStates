@@ -43,7 +43,7 @@ export class DebugCameraController {
     this.controls.target.copy(focus).setY(focus.y + 2);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.minDistance = 8;
+    this.controls.minDistance = 2;
     this.controls.maxDistance = maxDistance;
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.controls.screenSpacePanning = false;
@@ -95,6 +95,14 @@ export class DebugCameraController {
       this.flight.fromTarget.add(by);
       this.flight.toTarget.add(by);
     }
+    this.controls.update();
+  }
+
+  /** Look at `target` from `from`. */
+  lookAtFrom(target: Vector3, from: Vector3): void {
+    this.flight = null;
+    this.controls.target.copy(target);
+    this.camera.position.copy(from);
     this.controls.update();
   }
 
@@ -152,7 +160,7 @@ export class DebugCameraController {
   }
 
   private keepAboveGround(): void {
-    const ground = this.heightAt(this.camera.position.x, this.camera.position.z) + 2;
+    const ground = this.heightAt(this.camera.position.x, this.camera.position.z) + 0.8;
     if (this.camera.position.y < ground) this.camera.position.y = ground;
   }
 }

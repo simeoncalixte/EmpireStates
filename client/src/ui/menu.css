@@ -279,6 +279,16 @@ input[type='range'] { width: 100%; accent-color: var(--accent); min-height: 30px
 }
 .travel-status[hidden] { display: none; }
 .travel-fade { position: absolute; inset: 0; background: #0d0b08; opacity: 0; transition: opacity 0.35s; }
+.fp-hint {
+  position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%);
+  background: rgba(20, 17, 12, 0.8); border: 1px solid var(--line);
+  padding: 8px 16px; border-radius: 999px; font-size: 13px; white-space: nowrap;
+}
+.fp-hint[hidden], .crosshair[hidden] { display: none; }
+.crosshair {
+  position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px;
+  border-radius: 50%; background: rgba(255, 255, 255, 0.85); box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5);
+}
 .travel-fade.dark { opacity: 1; }
 .gate-label.ocean { border-color: rgba(127, 211, 255, 0.75); }
 .gate-label.ocean span { color: #7fd3ff; }

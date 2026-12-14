@@ -14,6 +14,8 @@ export interface Settings {
   showDebugPanel: boolean;
   /** Last multiplayer server used. */
   serverUrl: string;
+  /** Whether your leader is a man or a woman. */
+  leaderBody: 'man' | 'woman';
 }
 
 export interface GraphicsProfile {
@@ -42,6 +44,7 @@ export function defaultSettings(): Settings {
     invertY: false,
     showDebugPanel: true,
     serverUrl: '',
+    leaderBody: 'man',
   };
 }
 
@@ -78,5 +81,6 @@ export function normalizeSettings(s: Settings): Settings {
     invertY: Boolean(s.invertY),
     showDebugPanel: s.showDebugPanel !== false,
     serverUrl: typeof s.serverUrl === 'string' ? s.serverUrl.trim().slice(0, 300) : '',
+    leaderBody: s.leaderBody === 'woman' ? 'woman' : 'man',
   };
 }

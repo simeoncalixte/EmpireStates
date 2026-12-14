@@ -8,7 +8,7 @@ if (!canvas || !menu) throw new Error('index.html must contain <canvas id="game"
 const app = new App(canvas, menu);
 app.start();
 
-// Expose the app in the browser console during development: try `app.currentGame?.state`.
-if (import.meta.env.DEV) {
+// Expose the app in the browser console during development (or with ?debug): try `app.currentGame?.state`.
+if (import.meta.env.DEV || new URLSearchParams(location.search).has('debug')) {
   (window as unknown as { app: App }).app = app;
 }

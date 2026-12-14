@@ -345,6 +345,10 @@ the map type sets your home region's terrain (*Homeland* = your empire's real te
 - Scroll: zoom, all the way out to see the whole region and its neighbours
 - Click a gate label, a neighbouring region or a world-map cell: travel there
 - M: show or hide the world map
+- F: become your leader (first person) and back to the overhead view
+- In first person: click to look around (mouse), WASD or arrows to walk, Shift to run,
+  Space to jump. Trees, rocks and buildings block you; you can wade into shallow water
+  but not swim yet.
 - Esc: pause menu
 - `` ` ``: toggle the performance panel
 
@@ -360,7 +364,8 @@ client/                 three.js game (Vite)
     units/              unit simulation (currently the stress-test units)
     net/                WebSocket client
     ui/                 menus, empire picker, debug overlay
-    player/             first-person leader avatar (Milestone 2)
+    player/             your leader: detailed procedural model (man or woman, looks
+                        by empire region), first-person controller
     villagers/          villager AI (Milestone 4)
 server/                 Node WebSocket server
   src/
@@ -428,10 +433,10 @@ shared/                 code used by both client and server
 ## Roadmap
 
 1. ~~Project setup and core architecture~~ ✅
-2. First-person walker
+2. ~~First-person walker~~ ✅ (your leader, F to switch views)
 3. Overhead builder view
 4. Villagers and gathering
-5. Switch between the overhead and first-person views
+5. ~~Switch between the overhead and first-person views~~ ✅
 6. First threat (wild animals or a rival tribe)
 
 Tracked in Jira project **OUR** (OurEmpire).

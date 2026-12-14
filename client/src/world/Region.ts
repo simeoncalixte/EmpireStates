@@ -23,6 +23,7 @@ import {
   type PropLod,
 } from './props';
 import { buildLowResGeometry, createRegionTerrain, type RegionData, type RegionTerrain } from './regionGen';
+import { Obstacles } from './Obstacles';
 import { ResourceField } from './ResourceField';
 import { createDepthTexture, createWater } from './water';
 import { TerrainRenderer } from './TerrainRenderer';
@@ -198,6 +199,13 @@ export class RegionFull {
   readonly buildings: PlacedBuilding[] = [];
   private readonly disposables: { dispose(): void }[] = [];
   private readonly localCamera = new Vector3();
+  private obstacleGrid: Obstacles | null = null;
+
+  /** Trees, rocks and buildings to walk around (built on first use). */
+  get obstacles(): Obstacles {
+    this.obstacleGrid ??= new Obstacles(this.resources.data, this.buildings);
+    return this.obstacleGrid;
+  }
 
   constructor(
     readonly region: Region,
