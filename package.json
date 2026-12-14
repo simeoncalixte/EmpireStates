@@ -1,0 +1,27 @@
+{
+  "name": "empire-states",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Stone Age to the future: city-builder + RTS with a first-person leader view, built with three.js and a WebSocket multiplayer server.",
+  "workspaces": [
+    "shared",
+    "client",
+    "server"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,client -c yellow,cyan \"npm run dev -w @empire/server\" \"npm run dev -w @empire/client\"",
+    "dev:client": "npm run dev -w @empire/client",
+    "dev:server": "npm run dev -w @empire/server",
+    "build": "npm run typecheck && npm run build -w @empire/client",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "start:server": "npm run start -w @empire/server"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "typescript": "^7.0.2"
+  }
+}
