@@ -9,6 +9,70 @@ streets and lead your people into battle. Multiplayer with friends over WebSocke
 
 ![Milestone 1: Stone Age valley](docs/milestone-1.png)
 
+## Project goals
+
+Empire States combines three kinds of game that rarely meet: the sweep through history
+of *Empire Earth*, the city simulation of *Cities: Skylines*, and the hands-on feel of a
+first-person game.
+
+### Vision
+
+- **Stone Age to the future.** Every game starts with a handful of people, huts and a
+  fire. Players advance through epochs (Stone, Bronze, Iron, Medieval, Industrial,
+  Modern, and on into the future), and each one changes both the army and the city:
+  villages become walled towns, then factory cities, then modern metropolises.
+- **A city that matters.** The city is a real simulation, not just a unit factory.
+  Road layout, housing, food, and services decide how productive and happy the
+  population is, and a well-planned city is what wins wars.
+- **Be there in person.** Players can drop from the overhead view into a first-person
+  leader at any moment: walk the streets they built, gather and fight by hand,
+  lead troops into battle, and deal with problems on the ground.
+- **Play with friends.** Multiplayer over WebSockets: build side by side, trade, or
+  fight each other, with leaders able to meet face to face on the battlefield.
+- **Runs in a browser.** No install: share a link and play.
+
+### Core design pillars
+
+1. **City and war feed each other.** Logistics link the two halves: supply lines, roads,
+   rail and ports move resources to the front, so a traffic jam at home slows an army
+   abroad, and losing a district to a raid really hurts.
+2. **First person must be worth it.** The leader avatar has to matter, not just look nice:
+   boosting morale when leading troops, scouting, negotiating with rival leaders, fixing
+   a crisis such as a fire or riot in person, and gathering by hand in the early ages.
+3. **People have consequences.** Hungry, sick, homeless or overworked people produce less,
+   recruit fewer soldiers, and can cause unrest during long wars.
+4. **The city keeps running.** The simulation never pauses while the player is in first
+   person; automation and governors handle the day-to-day.
+5. **History has a face.** A dynasty system lets players carry on through an heir when
+   their leader dies or an era passes, so each epoch has a new character to play.
+
+### Technical goals
+
+- **Scale:** hundreds of villagers and units on screen early, aiming for thousands in
+  later epochs, using instanced rendering, a fixed-timestep simulation, and moving the
+  simulation into Web Workers when needed.
+- **Fair multiplayer:** the server becomes authoritative. Clients send commands, the
+  server runs the shared simulation, and seeded maps keep every player's world identical.
+- **Data-driven content:** resources, buildings, units and epochs are defined as data in
+  `shared/`, so new content doesn't need engine changes.
+- **Replaceable art:** placeholder props are generated in code, and real glTF models can
+  replace them later without changing gameplay code.
+
+### How we get there
+
+Build small and prove the fun first. The first target is a playable **Stone Age prototype**
+(Milestones 1–6 below): one era, with the overhead view, the first-person view and the
+switch between them all working. More epochs, deeper city simulation and full
+multiplayer battles come once that core is fun.
+
+### Open questions
+
+- **Pacing in multiplayer:** city-builders are slow and RTS games are fast. Options include
+  slower match speeds, a pausable planning layer, or safe core cities with fighting at
+  the borders.
+- **How long an epoch lasts,** and how the dynasty system handles the passage of centuries.
+- **Match size:** how many players per game, and on how big a map.
+
 ## Stack
 
 | Part | Tech |
