@@ -89,6 +89,11 @@ its own versions, names and order:
 
 Design rules for the tree:
 
+- **You play one empire for the whole match.** Many famous empires appear late in history,
+  so an empire's earlier eras are drawn from the earlier peoples of its region. Rome, for
+  example, starts with Paleolithic and Neolithic Italy, then the Bronze and Iron Age Italic
+  peoples such as the Latins, with Etruscan and Greek influences. The empire's own
+  identity takes over once it historically appears.
 - **Your empire is your tree.** Trees are built from a shared base of common items
   (controlled fire, farming) plus each empire's own items, replacements and ordering.
   Empires also bring their own names, art, starting region and strengths.
@@ -135,11 +140,9 @@ multiplayer battles come once that core is fun.
   the borders.
 - **How the dynasty system handles the passage of time,** since an era can span centuries
   of history but only part of a match.
-- **Which empires to launch with,** and how a Stone Age start connects to an empire that
-  appears much later in history. One option is a civilization lineage tied to a region
-  (for example Mesopotamia, then Babylon, then Persia) whose name and identity evolve
-  through the eras. Another is playing as one named empire throughout, with its early
-  eras drawn from the earlier peoples of that region.
+- **Which empires to launch with** (aiming for 4–6 from different regions).
+- **What an empire looks like after it historically ended,** for example Rome in the
+  Industrial era.
 - **Match size:** how many players per game, and on how big a map.
 
 ## Stack
