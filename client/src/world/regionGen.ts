@@ -1,9 +1,9 @@
 import { BufferAttribute, BufferGeometry, Color, Vector3 } from 'three';
 import { createNoise2D, type NoiseFunction2D } from 'simplex-noise';
-import { getMapSize, RESOURCE_TYPES, type MapTypeId, type ResourceType } from '@empire/shared';
+import { getMapSize, RESOURCE_TYPES, type ResourceType } from '@empire/shared';
 import { createRng, lerp, randRange, smoothstep, type Rng } from '../core/rng';
 import { HeightField } from './HeightField';
-import { createMapGenerator, fbm, ridged, type MapGenerator } from './mapTypes';
+import { createMapGenerator, fbm, ridged, type MapGenerator, type RegionType } from './mapTypes';
 import type { BorderKind, RegionInfo, WorldLayout } from './WorldLayout';
 
 /**
@@ -304,7 +304,7 @@ type VariantFn = (type: ResourceType, x: number, z: number, height: number, rng:
  * Tree species mix per region type. Species grow in stands: a smooth noise field
  * picks the dominant species, with some mixing, and high ground turns to pine.
  */
-const SPECIES_MIX: Record<MapTypeId, [number, number][]> = {
+const SPECIES_MIX: Record<RegionType, [number, number][]> = {
   // [species index (pine, broadleaf, birch, palm), weight]
   continental: [[1, 0.5], [0, 0.3], [2, 0.2]],
   riverValley: [[1, 0.55], [2, 0.25], [0, 0.2]],
@@ -312,15 +312,19 @@ const SPECIES_MIX: Record<MapTypeId, [number, number][]> = {
   steppe: [[1, 0.5], [2, 0.5]],
   coast: [[1, 0.4], [0, 0.4], [2, 0.2]],
   archipelago: [[3, 0.6], [1, 0.4]],
+  desert: [[3, 1]],
+  jungle: [[1, 0.55], [3, 0.45]],
+  tundra: [[0, 0.85], [2, 0.15]],
+  ocean: [[3, 0.6], [1, 0.4]],
 };
 
-function createVariantFn(type: MapTypeId, seed: number): VariantFn {
+function createVariantFn(type: RegionType, seed: number): VariantFn {
   const stands = createNoise2D(createRng(seed ^ 0x5eed));
   const mix = SPECIES_MIX[type];
   return (resource, x, z, height, rng) => {
     if (resource === 'stone') return Math.floor(rng() * 3);
     if (resource === 'food') return Math.floor(rng() * 2);
-    if (height > 55 && type !== 'archipelago') return 0; // pines on high ground
+    if (height > 55 && type !== 'archipelago' && type !== 'ocean' && type !== 'desert') return 0; // pines on high ground
     let roll = rng() < 0.8 ? stands(x / 170, z / 170) * 0.5 + 0.5 : rng();
     for (const [species, weight] of mix) {
       roll -= weight;

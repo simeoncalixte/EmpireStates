@@ -259,7 +259,7 @@ input[type='range'] { width: 100%; accent-color: var(--accent); min-height: 30px
 .wm-cell {
   position: relative; aspect-ratio: 1; min-height: 0;
   appearance: none; border: 1px solid transparent; border-radius: 3px; padding: 0;
-  background: color-mix(in srgb, var(--c) 28%, #111);
+  background: color-mix(in srgb, var(--c) 58%, #111);
   color: rgba(243, 234, 216, 0.55); font: 600 10px var(--body); cursor: pointer;
 }
 .wm-cell.explored { background: var(--c); color: #fff; }
@@ -284,3 +284,9 @@ input[type='range'] { width: 100%; accent-color: var(--accent); min-height: 30px
 .gate-label.ocean span { color: #7fd3ff; }
 .gate-label.river { border-color: rgba(159, 230, 200, 0.75); }
 .gate-label.river span { color: #9fe6c8; }
+.world-map:has(.wm-grid.compact) { width: 372px; }
+.wm-grid.compact { gap: 2px; }
+.wm-grid.compact .wm-cell { border-radius: 2px; }
+.wm-grid.compact .wm-cell span { display: none; }
+.wm-grid.compact .wm-cell i { right: 50%; top: 50%; transform: translate(50%, -50%); font-size: 11px; }
+@media (max-width: 700px) { .world-map:has(.wm-grid.compact) { width: min(372px, calc(100vw - 20px)); } }

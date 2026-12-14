@@ -5,7 +5,7 @@ Start in the Stone Age with a few huts and grow your people through the ages, sw
 between an overhead view to plan and build and a first-person view to walk your
 streets and lead your people into battle. Multiplayer with friends over WebSockets.
 
-**Status:** Milestone 1 complete, plus the start screen, a global world of 5 × 5 regions (each up to 6 × 6 km) that wraps around at an ocean edge, varied borders with gates, fog of war, detailed terrain with four tree species, a multiplayer lobby, and a 20,000-unit stress test.
+**Status:** Milestone 1 complete, plus the start screen, an Earth-like globe of 16 × 8 regions (each up to 6 × 6 km) with oceans, seas and islands, varied borders with gates, fog of war, detailed terrain with four tree species, a multiplayer lobby, and a 20,000-unit stress test.
 
 ![Milestone 1: Stone Age valley](docs/milestone-1.png)
 
@@ -33,19 +33,26 @@ first-person game.
 
 ### A global world
 
-The game combines *Empire Earth*'s wars across a whole continent with *Cities: Skylines*'
-detailed city-building. To do both at once, the world is a **grid of 5 × 5 regions**
-(like Skylines' 25 map tiles), each a full map of the chosen size:
+The game combines *Empire Earth*'s wars across a whole world with *Cities: Skylines*'
+detailed city-building. To do both at once, the world is a **globe of 16 × 8 regions**,
+each a full map of the chosen size (a Large globe is about 66 × 33 km):
 
-- **Your home region** uses the map type you chose; the others vary across the world
-  (steppe, river valleys, highlands, coasts, islands).
+- **Earth-like geography.** Regions are laid out like a flattened map of the Earth: the
+  Americas, Europe and Africa, Asia, Australia, polar ice, and the oceans between them
+  (about 60% of the globe is ocean or sea, with island chains like the Caribbean,
+  Indonesia and Japan). Each seed varies the land a little, so no two globes are identical.
+- **You start at your empire's real capital** (Rome in Italy, the Inca in the Andes,
+  the Mongols on the steppe). The *Homeland* map type keeps that real terrain; choosing
+  another map type changes your home region's terrain.
+- **Region types:** continental, river valley, highlands, steppe, coast, desert, jungle,
+  tundra, archipelago, and open ocean.
 - **Borders** between regions vary: open country you can cross anywhere, rivers with a
   ford, rolling hills, mountain ranges with a pass, or sea with a land bridge between
   island regions. Each border has one marked **gate**, the natural entry and exit point
   and the choke point where wars are fought.
-- **The world wraps around.** Its outer edge is open ocean: sail off the east edge and
-  you arrive in the west, and likewise north and south, like Pac-Man. Regions across the
-  ocean are drawn beside you, so there is no end of the world.
+- **It wraps like a globe.** Sail west across the Pacific from Asia and you reach the
+  Americas. North and south end in polar seas. (North–south wrapping can be switched on
+  with `WRAP_NORTH_SOUTH` in `WorldLayout.ts`.)
 - **One region in focus at a time.** The focused region is drawn in full detail (every
   tree, building and unit). Regions one and two steps away are drawn at low resolution,
   so you always see the land beyond your borders.
@@ -308,24 +315,28 @@ To point the client at another server, copy `client/.env.example` to `client/.en
 
 ### Maps
 
-Each match is a 5 × 5 world of regions. The map size sets the size of each region, and
-the map type sets your home region's terrain.
+Each match is a globe of 16 × 8 regions. The map size sets the size of each region, and
+the map type sets your home region's terrain (*Homeland* = your empire's real terrain).
 
 | Type | Character |
 | --- | --- |
+| Homeland | your empire's real terrain, from the globe |
 | Continental | rolling grassland and forests, lakes, mountain ranges between regions |
 | River Valley | a great river across fertile lowlands, hills and mountains on either side |
 | Highlands | rugged mountains and high valleys |
 | Archipelago | islands of every size in a shallow sea |
 | Steppe | vast open grassland with few trees |
 | Coast | an ocean shore rising into hills and mountains inland |
+| Desert | dunes, rocky mesas and rare oases |
+| Jungle | dense tropical forest, rivers and swamps |
+| Tundra | cold, snowy plains and hills with hardy pines |
 
-| Size | Region | Whole world | Terrain grid | Players |
+| Size | Region | Whole globe | Terrain grid | Players |
 | --- | --- | --- | --- | --- |
-| Small | 1 × 1 km | 5 × 5 km | 1 m | 1–2 |
-| Medium | 2 × 2 km | 10 × 10 km | 2 m | up to 4 |
-| Large | 4 × 4 km | 20 × 20 km | 2 m | up to 8 |
-| Huge | 6 × 6 km | 30 × 30 km | 3 m | up to 8 |
+| Small | 1 × 1 km | 16 × 8 km | 1 m | 1–2 |
+| Medium | 2 × 2 km | 33 × 16 km | 2 m | up to 4 |
+| Large | 4 × 4 km | 66 × 33 km | 2 m | up to 8 |
+| Huge | 6 × 6 km | 98 × 49 km | 3 m | up to 8 |
 
 ### Controls
 
@@ -374,12 +385,13 @@ shared/                 code used by both client and server
   data components (`Transform`, `Building`). Systems are functions that run each step.
 - **One shared GameState** holds the stockpile and population, so resources gathered
   from either view end up in one place.
-- **Global world** (`client/src/world/`): `WorldLayout` defines the 5 × 5 region grid, region
-  types, home regions and gate positions; `GlobalWorld` keeps one region in focus, a small
+- **Global world** (`client/src/world/`): `WorldLayout` defines the 16 × 8 globe from an
+  Earth template (with per-seed variation), home regions from empire capitals, and gate
+  positions; `GlobalWorld` keeps one region in focus, a small
   cache of fully loaded regions, and low-resolution meshes for regions up to two steps away.
 - **Seamless borders**: each region's height function blends into a border function
   defined in world coordinates (`regionGen.ts`), so neighbours meet exactly. Border
-  kinds: open, river, hills, mountains, sea, and ocean at the wrap-around edge.
+  kinds: open, river, hills, mountains, sea (land bridge), and ocean (coastline).
 - **Wrap-around**: regions are drawn at their nearest position around the focus
   (`GlobalWorld.arrangeAround`); after crossing the ocean edge the world re-centres and
   the camera moves by the same amount, so the switch is invisible.

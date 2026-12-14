@@ -7,6 +7,11 @@ import { EMPIRES, type EmpireId } from './empires';
 
 export const MAP_TYPES = [
   {
+    id: 'homeland',
+    label: 'Homeland',
+    description: "Your empire's real homeland: the terrain around its historic capital.",
+  },
+  {
     id: 'continental',
     label: 'Continental',
     description: 'Rolling grassland and forests, scattered lakes, mountain ranges between regions.',
@@ -36,15 +41,31 @@ export const MAP_TYPES = [
     label: 'Coast',
     description: 'Land rising from an ocean shore into hills and mountains inland.',
   },
+  {
+    id: 'desert',
+    label: 'Desert',
+    description: 'Dunes, rocky mesas and rare oases. Water is life.',
+  },
+  {
+    id: 'jungle',
+    label: 'Jungle',
+    description: 'Dense tropical forest, rivers and swamps. Hard to clear, rich in food.',
+  },
+  {
+    id: 'tundra',
+    label: 'Tundra',
+    description: 'Cold, snowy plains and hills with hardy pines.',
+  },
 ] as const;
 
 export type MapTypeId = (typeof MAP_TYPES)[number]['id'];
 
+/** Region sizes. The globe is 16 × 8 regions, so a Large world is 64 × 32 km. */
 export const MAP_SIZES = [
-  { id: 'small', label: 'Small', meters: 1024, cellSize: 1, maxPlayers: 2, description: '1 × 1 km · 1–2 players' },
-  { id: 'medium', label: 'Medium', meters: 2048, cellSize: 2, maxPlayers: 4, description: '2 × 2 km · up to 4 players' },
-  { id: 'large', label: 'Large', meters: 4096, cellSize: 2, maxPlayers: 8, description: '4 × 4 km · up to 8 players' },
-  { id: 'huge', label: 'Huge', meters: 6144, cellSize: 3, maxPlayers: 8, description: '6 × 6 km · up to 8 players' },
+  { id: 'small', label: 'Small', meters: 1024, cellSize: 1, maxPlayers: 2, description: '1 km regions · 16 × 8 km globe · 1–2 players' },
+  { id: 'medium', label: 'Medium', meters: 2048, cellSize: 2, maxPlayers: 4, description: '2 km regions · 33 × 16 km globe · up to 4 players' },
+  { id: 'large', label: 'Large', meters: 4096, cellSize: 2, maxPlayers: 8, description: '4 km regions · 66 × 33 km globe · up to 8 players' },
+  { id: 'huge', label: 'Huge', meters: 6144, cellSize: 3, maxPlayers: 8, description: '6 km regions · 98 × 49 km globe · up to 8 players' },
 ] as const;
 
 export type MapSizeId = (typeof MAP_SIZES)[number]['id'];
@@ -57,7 +78,7 @@ export interface MatchSettings {
 }
 
 export const DEFAULT_MATCH_SETTINGS: MatchSettings = {
-  mapType: 'continental',
+  mapType: 'homeland',
   mapSize: 'large',
   seed: 20261214,
 };

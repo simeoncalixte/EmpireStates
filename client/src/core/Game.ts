@@ -332,7 +332,8 @@ export class Game {
     lines.push(`${'Pop'.padEnd(9)} ${String(s.population).padStart(6)} / ${s.housingCapacity}`);
     lines.push('');
     const km = (m: number) => `${m / 1000}`;
-    lines.push(`world     ${world.layout.cols}×${world.layout.rows} regions · ${km(world.layout.worldSize)} × ${km(world.layout.worldSize)} km`);
+    const L = world.layout;
+    lines.push(`world     ${L.cols}×${L.rows} regions · ${km(L.cols * L.regionSize)} × ${km(L.rows * L.regionSize)} km`);
     lines.push(`region    ${world.layout.label(focus.info)} (${km(size.meters)} km)`);
     lines.push(`explored  ${Math.round(focus.fog.exploredFraction * 100)}% · loaded ${world.loadedRegionCount} regions`);
     if (res) lines.push(`objects   ${(res.wood + res.stone + res.food).toLocaleString()} (${res.wood.toLocaleString()} trees)`);

@@ -57,7 +57,7 @@ export class RegionGenerator {
       const request: RegionRequest = {
         id,
         settings: this.layout.settings,
-        playerSlots: this.layout.playerSlots,
+        players: this.layout.players,
         index,
       };
       this.worker!.postMessage(request);

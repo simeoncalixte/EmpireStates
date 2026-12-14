@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 import type { MatchSettings } from '@empire/shared';
 import { generateRegion, type RegionData } from './regionGen';
-import { WorldLayout } from './WorldLayout';
+import { WorldLayout, type LayoutPlayer } from './WorldLayout';
 
 /**
  * Background thread that generates full-detail regions, so travelling to a new
@@ -11,7 +11,7 @@ import { WorldLayout } from './WorldLayout';
 export interface RegionRequest {
   id: number;
   settings: MatchSettings;
-  playerSlots: number[];
+  players: LayoutPlayer[];
   index: number;
 }
 
@@ -23,9 +23,9 @@ export type RegionResponse =
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 
 ctx.onmessage = async (event: MessageEvent<RegionRequest>) => {
-  const { id, settings, playerSlots, index } = event.data;
+  const { id, settings, players, index } = event.data;
   try {
-    const layout = new WorldLayout(settings, playerSlots);
+    const layout = new WorldLayout(settings, players);
     let lastSent = 0;
     const data = await generateRegion(layout, index, (fraction, label) => {
       const now = performance.now();

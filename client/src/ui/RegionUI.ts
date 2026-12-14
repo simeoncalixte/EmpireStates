@@ -1,16 +1,20 @@
 import { Vector3, type PerspectiveCamera } from 'three';
-import { getMapType, type MapTypeId } from '@empire/shared';
 import type { GlobalWorld } from '../world/GlobalWorld';
 import { BORDER_LABELS } from '../world/WorldLayout';
+import { REGION_TYPE_LABELS, type RegionType } from '../world/mapTypes';
 import { esc } from './html';
 
-const TYPE_COLORS: Record<MapTypeId, string> = {
+const TYPE_COLORS: Record<RegionType, string> = {
   continental: '#6f9a45',
   riverValley: '#4f9a6a',
   highlands: '#8a8576',
-  archipelago: '#3f86c2',
+  archipelago: '#3aa6a0',
   steppe: '#b3a85e',
-  coast: '#5c9fae',
+  coast: '#7fa86a',
+  desert: '#d6b16e',
+  jungle: '#2f7a3a',
+  tundra: '#c9d2d4',
+  ocean: '#2c5f8f',
 };
 
 const SIDE_ARROW = { north: '↑', south: '↓', east: '→', west: '←' } as const;
@@ -149,10 +153,10 @@ export class RegionUI {
       this.panel.innerHTML = `
         <div class="wm-head"><strong>${esc(layout.label(focus))}</strong>
           <button class="wm-close" data-toggle aria-label="Hide world map">×</button></div>
-        <div class="wm-grid" style="grid-template-columns:repeat(${layout.cols},1fr)">${cells}</div>
+        <div class="wm-grid ${layout.cols > 8 ? 'compact' : ''}" style="grid-template-columns:repeat(${layout.cols},1fr)">${cells}</div>
         <div class="wm-hint">Click a region or a gate label to travel · M to hide</div>
-        <div class="wm-legend">${(Object.keys(TYPE_COLORS) as MapTypeId[])
-          .map((t) => `<span><i style="background:${TYPE_COLORS[t]}"></i>${esc(getMapType(t).label)}</span>`)
+        <div class="wm-legend">${(Object.keys(TYPE_COLORS) as RegionType[])
+          .map((t) => `<span><i style="background:${TYPE_COLORS[t]}"></i>${esc(REGION_TYPE_LABELS[t])}</span>`)
           .join('')}</div>`;
     }
     this.panel.querySelectorAll('[data-toggle]').forEach((b) =>

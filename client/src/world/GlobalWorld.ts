@@ -47,7 +47,7 @@ export class GlobalWorld {
 
   private constructor(readonly config: WorldConfig) {
     this.root.name = 'world';
-    this.layout = new WorldLayout(config.settings, config.players.map((p) => p.slot));
+    this.layout = new WorldLayout(config.settings, config.players.map((p) => ({ slot: p.slot, empireId: p.empireId })));
     this.regions = this.layout.regions.map((info) => new Region(this.layout, info));
     this.home = this.regions[(this.layout.homeRegion(config.localSlot) ?? this.layout.regions[0]!).index]!;
     this.focus = this.home;
@@ -61,7 +61,7 @@ export class GlobalWorld {
       new PlaneGeometry(size, size).rotateX(-Math.PI / 2),
       new MeshStandardMaterial({ color: 0x6d6450, roughness: 1 }),
     );
-    this.seabed.position.y = -14.5;
+    this.seabed.position.y = -45;
     this.root.add(this.seabed);
   }
 
@@ -90,8 +90,9 @@ export class GlobalWorld {
     const S = this.regionSize;
     const dx = Math.round((gx - this.focus.offset.x) / S);
     const dz = Math.round((gz - this.focus.offset.z) / S);
-    if (Math.abs(dx) > this.layout.cols / 2 || Math.abs(dz) > this.layout.rows / 2) return undefined;
-    return this.regions[this.layout.region(this.focus.info.rx + dx, this.focus.info.rz + dz).index];
+    if (Math.abs(dx) > this.layout.cols / 2) return undefined;
+    const info = this.layout.region(this.focus.info.rx + dx, this.focus.info.rz + dz);
+    return info ? this.regions[info.index] : undefined;
   }
 
   /** World-space bounds of the focused region (for the camera). */
@@ -135,7 +136,7 @@ export class GlobalWorld {
     this.arrangeAround(region);
     this.root.add(region.full.group);
     bindFog(this.propFog, region.fog, region.offset.x, region.offset.z);
-    this.seabed.position.set(region.offset.x, -14.5, region.offset.z);
+    this.seabed.position.set(region.offset.x, -45, region.offset.z);
     this.remember(region);
 
     this.pendingLowRes = [];
@@ -159,10 +160,10 @@ export class GlobalWorld {
   /** Draw every region at its nearest position to `center`, which stays where it really is. */
   private arrangeAround(center: Region): void {
     const S = this.regionSize;
-    const { cols, rows } = this.layout;
+    const { cols } = this.layout;
     for (const r of this.regions) {
       const dx = wrapDelta(center.info.rx, r.info.rx, cols);
-      const dz = wrapDelta(center.info.rz, r.info.rz, rows);
+      const dz = this.layout.rowDelta(center.info.rz, r.info.rz);
       r.setDisplay(center.info.cx + dx * S, center.info.cz + dz * S);
     }
   }
