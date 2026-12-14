@@ -109,6 +109,87 @@ Design rules for the tree:
   of how societies worked, without ranking real faiths or cultures against each other.
 - **Defined as data** in `shared/` so historians and designers can review and extend it.
 
+### Playable empires
+
+Players choose from **50 of history's dominant empires**, picked for territory, influence
+and staying power, and spread across every inhabited region. The list lives in
+[`shared/src/empires.ts`](shared/src/empires.ts) and is a draft open to review. Dates are
+approximate, and historians date several of these differently.
+
+"Own identity from" is the era in which the empire itself appears. Before that, its tree
+follows the earlier peoples of its homeland.
+
+| # | Empire | Homeland | Historical period | Own identity from |
+| --- | --- | --- | --- | --- |
+| | **Near East & Mediterranean** | | | |
+| 1 | Akkadian Empire | Mesopotamia (Iraq) | c. 2334–2154 BCE | Bronze Age |
+| 2 | Egyptian Empire (New Kingdom) | Nile valley (Egypt) | c. 1550–1070 BCE | Bronze Age |
+| 3 | Hittite Empire | Anatolia (Turkey) | c. 1650–1180 BCE | Bronze Age |
+| 4 | Babylonian Empire | Mesopotamia (Iraq) | c. 1894–539 BCE (two main periods) | Bronze Age |
+| 5 | Neo-Assyrian Empire | Northern Mesopotamia (Iraq) | 911–609 BCE | Iron Age |
+| 6 | Achaemenid Persian Empire | Persia (Iran) | 550–330 BCE | Iron Age |
+| 7 | Carthaginian Empire | North Africa (Tunisia) | c. 650–146 BCE | Iron Age |
+| 8 | Macedonian Empire | Macedonia (northern Greece) | 336–323 BCE (under Alexander) | Classical |
+| 9 | Roman Empire | Italy | 27 BCE–476 CE (Republic from 509 BCE) | Iron Age |
+| 10 | Sasanian Empire | Persia (Iran) | 224–651 | Classical |
+| 11 | Byzantine Empire | Anatolia and the Balkans | 330–1453 | Classical |
+| | **Africa** | | | |
+| 12 | Kingdom of Kush | Nubia (Sudan) | c. 1070 BCE–350 CE | Iron Age |
+| 13 | Aksumite Empire | Ethiopia and Eritrea | c. 100–940 | Classical |
+| 14 | Ghana Empire | West Africa (Mauritania and Mali) | c. 300–1200 | Classical |
+| 15 | Mali Empire | West Africa (Mali) | c. 1235–1670 | Medieval |
+| 16 | Songhai Empire | West Africa (Niger River) | c. 1464–1591 | Medieval |
+| 17 | Ethiopian Empire | Ethiopian Highlands | 1270–1974 | Medieval |
+| | **South Asia** | | | |
+| 18 | Maurya Empire | Ganges plain (India) | c. 322–185 BCE | Classical |
+| 19 | Gupta Empire | Northern India | c. 320–550 | Classical |
+| 20 | Chola Empire | Southern India (Tamil Nadu) | 848–1279 | Medieval |
+| 21 | Vijayanagara Empire | Southern India (Deccan) | 1336–1646 | Medieval |
+| 22 | Mughal Empire | Northern India | 1526–1857 | Early Modern |
+| 23 | Maratha Empire | Western India (Maharashtra) | 1674–1818 | Early Modern |
+| | **East Asia** | | | |
+| 24 | Han Dynasty | China | 202 BCE–220 CE | Classical |
+| 25 | Tang Dynasty | China | 618–907 | Medieval |
+| 26 | Song Dynasty | China | 960–1279 | Medieval |
+| 27 | Ming Dynasty | China | 1368–1644 | Medieval |
+| 28 | Qing Dynasty | China and Manchuria | 1644–1912 | Early Modern |
+| 29 | Empire of Japan | Japan | 1868–1947 | Industrial |
+| | **Southeast Asia** | | | |
+| 30 | Khmer Empire | Cambodia | 802–1431 | Medieval |
+| 31 | Srivijaya | Sumatra (Indonesia) | c. 650–1275 | Medieval |
+| 32 | Majapahit Empire | Java (Indonesia) | 1293–c. 1527 | Medieval |
+| | **Central Asian steppe** | | | |
+| 33 | Göktürk Khaganate | Mongolia and Central Asia | 552–744 | Medieval |
+| 34 | Mongol Empire | Mongolia | 1206–1368 | Medieval |
+| 35 | Timurid Empire | Central Asia (Uzbekistan) | 1370–1507 | Medieval |
+| | **Islamic world** | | | |
+| 36 | Umayyad Caliphate | Syria | 661–750 | Medieval |
+| 37 | Abbasid Caliphate | Mesopotamia (Iraq) | 750–1258 | Medieval |
+| 38 | Seljuk Empire | Persia and Anatolia | 1037–1194 | Medieval |
+| 39 | Ottoman Empire | Anatolia (Turkey) | c. 1299–1922 | Medieval |
+| 40 | Safavid Empire | Persia (Iran) | 1501–1736 | Early Modern |
+| | **Europe** | | | |
+| 41 | Holy Roman Empire | Central Europe (Germany) | 800/962–1806 | Medieval |
+| 42 | Portuguese Empire | Portugal | 1415–1999 | Medieval |
+| 43 | Spanish Empire | Spain | 1492–1976 | Early Modern |
+| 44 | British Empire | Britain | late 1500s–1997 | Early Modern |
+| 45 | French Empire | France | 1534–1980 (colonial); 1804–1815 (Napoleonic) | Early Modern |
+| 46 | Dutch Empire | Netherlands | 1602–1975 | Early Modern |
+| 47 | Habsburg Monarchy (Austria) | Austria and Central Europe | 1526–1918 | Early Modern |
+| 48 | Russian Empire | Russia | 1721–1917 | Early Modern |
+| | **Americas** | | | |
+| 49 | Aztec Empire | Valley of Mexico | 1428–1521 | Medieval |
+| 50 | Inca Empire | Andes (Peru) | 1438–1533 | Medieval |
+
+Notes on the roster:
+
+- **Empires from the same homeland share their early history.** The five Chinese dynasties,
+  for example, all start from Stone Age China and diverge later, so their early eras will
+  look alike.
+- **Trees will be built in waves.** All 50 are planned, but each needs a full historically
+  researched tree and its own art, so empires become playable in batches, starting with a
+  small set for the prototype.
+
 ### Technical goals
 
 - **Scale:** hundreds of villagers and units on screen early, aiming for thousands in
@@ -140,7 +221,8 @@ multiplayer battles come once that core is fun.
   the borders.
 - **How the dynasty system handles the passage of time,** since an era can span centuries
   of history but only part of a match.
-- **Which empires to launch with** (aiming for 4–6 from different regions).
+- **Which empires come first:** which handful of the 50 to build complete trees and art
+  for in the first wave.
 - **What an empire looks like after it historically ended,** for example Rome in the
   Industrial era.
 - **Match size:** how many players per game, and on how big a map.
