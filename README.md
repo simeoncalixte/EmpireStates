@@ -48,10 +48,16 @@ first-person game.
 
 ### Eras and the technology tree
 
+**Each player chooses a historical empire at the start of a match, and that empire
+dictates their technology tree.** Every empire's tree follows its own real history: its
+writing system, religion, laws, economy, military, and the order in which it discovered
+things. Era timing can differ between empires too, as it did in history; for example,
+bronze working and writing arrived at different times in different regions.
+
 An era doesn't last a fixed amount of time. **It lasts until a civilization has achieved
-what that era's technology tree requires**, so a focused player can move on quickly while
-a struggling one stays longer. Eras follow real historical periods, and the tree is
-grounded in what people actually discovered, believed and built in each one.
+what its empire's tree requires for that era**, so a focused player can move on quickly
+while a struggling one stays longer. Eras follow real historical periods, and each tree is
+grounded in what people actually discovered, believed and built.
 
 The tree is more than inventions. Each era has requirements across several branches:
 
@@ -64,7 +70,8 @@ The tree is more than inventions. Each era has requirements across several branc
 | **Society and culture** | language, writing, education, art, social organization |
 | **Military** | weapons, armour, tactics, fortifications, logistics |
 
-Planned eras, with examples of historically based items:
+Planned eras, with general examples of historically based items. Each empire's tree uses
+its own versions, names and order:
 
 | Era | Approx. period | Example items |
 | --- | --- | --- |
@@ -82,6 +89,11 @@ Planned eras, with examples of historically based items:
 
 Design rules for the tree:
 
+- **Your empire is your tree.** Trees are built from a shared base of common items
+  (controlled fire, farming) plus each empire's own items, replacements and ordering.
+  Empires also bring their own names, art, starting region and strengths.
+- **Balanced, but historical.** Empires differ in strengths and era timing. Multiplayer
+  balance comes from adjusting costs and bonuses, not from rewriting history.
 - **Advancing requires items from several branches,** not just technology. A civilization
   that builds iron weapons but has no laws or economy to support them can't move on.
 - **Prerequisites follow history.** You need farming before cities, writing before law
@@ -123,8 +135,11 @@ multiplayer battles come once that core is fun.
   the borders.
 - **How the dynasty system handles the passage of time,** since an era can span centuries
   of history but only part of a match.
-- **Whether every civilization follows the same tree,** or whether regions get their own
-  historical paths (for example different writing systems, religions or legal traditions).
+- **Which empires to launch with,** and how a Stone Age start connects to an empire that
+  appears much later in history. One option is a civilization lineage tied to a region
+  (for example Mesopotamia, then Babylon, then Persia) whose name and identity evolve
+  through the eras. Another is playing as one named empire throughout, with its early
+  eras drawn from the earlier peoples of that region.
 - **Match size:** how many players per game, and on how big a map.
 
 ## Stack
