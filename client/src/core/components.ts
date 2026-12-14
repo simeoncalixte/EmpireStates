@@ -1,5 +1,5 @@
 import type { Vector3 } from 'three';
-import type { BuildingType, ResourceType } from '@empire/shared';
+import type { BuildingType } from '@empire/shared';
 import type { World } from './ecs';
 
 /** Where an entity is in the world. */
@@ -10,24 +10,21 @@ export interface Transform {
   scale: number;
 }
 
-/** Something that can be gathered: a tree, rock, or berry bush. */
-export interface ResourceNode {
-  type: ResourceType;
-  /** Amount left before it's used up. */
-  amount: number;
-  /** Which instance in the shared InstancedMesh draws this node. */
-  instanceIndex: number;
-}
-
 export interface Building {
   type: BuildingType;
+  /** Player slot that owns the building. */
+  owner: number;
 }
 
-/** All component stores, created once per World. Add new components here. */
+/**
+ * All component stores, created once per World. Add new components here.
+ *
+ * Trees, rocks and bushes are not entities: a large map has hundreds of
+ * thousands, so they live in the typed arrays of world/ResourceField.
+ */
 export function createComponentStores(world: World) {
   return {
     transform: world.createStore<Transform>('transform'),
-    resourceNode: world.createStore<ResourceNode>('resourceNode'),
     building: world.createStore<Building>('building'),
   };
 }

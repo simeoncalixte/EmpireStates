@@ -4,14 +4,17 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Empire States</title>
-    <meta name="claude:search" content="A 3D browser strategy game prototype set in a Stone Age valley. You orbit the camera over procedurally generated terrain with forests, lakes, rocky hills and a small starting village of thatched huts. A debug panel shows resources, population and frame rate. Similar to city-builders and real-time strategy games like Empire Earth." />
+    <meta name="claude:search" content="A 3D browser strategy game prototype set in a Stone Age valley. A start menu offers campaign, free play with 50 historical empires and six map types, multiplayer and settings. In the game you orbit a camera over large generated worlds with forests, rivers, mountains and thatched-hut villages, with an optional 20,000-unit stress test. Similar to city-builders and real-time strategy games like Empire Earth." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
     <style>
       html,
       body {
         margin: 0;
         height: 100%;
         overflow: hidden;
-        background: #87b5d9;
+        background: #1d1812;
         font-family: system-ui, -apple-system, sans-serif;
       }
       #game {
@@ -25,6 +28,7 @@
   </head>
   <body>
     <canvas id="game"></canvas>
+    <div id="menu" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

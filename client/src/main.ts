@@ -1,12 +1,14 @@
-import { Game } from './core/Game';
+import './ui/menu.css';
+import { App } from './app/App';
 
 const canvas = document.querySelector<HTMLCanvasElement>('#game');
-if (!canvas) throw new Error('Missing <canvas id="game"> in index.html');
+const menu = document.querySelector<HTMLElement>('#menu');
+if (!canvas || !menu) throw new Error('index.html must contain <canvas id="game"> and <div id="menu">');
 
-const game = new Game(canvas);
-game.start();
+const app = new App(canvas, menu);
+app.start();
 
-// Expose the game in the browser console during development: try `game.state.resources`.
+// Expose the app in the browser console during development: try `app.currentGame?.state`.
 if (import.meta.env.DEV) {
-  (window as unknown as { game: Game }).game = game;
+  (window as unknown as { app: App }).app = app;
 }

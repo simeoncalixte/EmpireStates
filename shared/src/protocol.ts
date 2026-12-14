@@ -5,12 +5,19 @@
  * network is untrusted, so both sides validate it with the decode functions
  * below before using it.
  *
+ * Flow: connect → hello → welcome (with lobby state) → players pick empires and
+ * ready up, the host picks map settings → host sends startMatch → server sends
+ * matchStarted to everyone → in-game messages (pose, snapshot, chat).
+ *
  * To add a message: add it to the union, then handle it in the decoder and in
  * the server's/client's message switch. Bump PROTOCOL_VERSION when an existing
  * message changes shape.
  */
 
-export const PROTOCOL_VERSION = 1;
+import type { EmpireId } from './empires';
+import { isEmpireId, parseMatchSettings, type MatchSettings } from './maps';
+
+export const PROTOCOL_VERSION = 2;
 export const DEFAULT_SERVER_PORT = 3001;
 export const WS_PATH = '/ws';
 /** Server simulation/broadcast steps per second. */
@@ -24,6 +31,22 @@ export interface PlayerInfo {
   name: string;
   /** Hex colour like "#e4572e", used for the player's units and banners. */
   color: string;
+}
+
+export interface LobbyPlayer extends PlayerInfo {
+  empireId: EmpireId;
+  ready: boolean;
+  /** Start position on the map, assigned in join order. */
+  slot: number;
+}
+
+export type MatchPhase = 'lobby' | 'inGame';
+
+export interface LobbyState {
+  phase: MatchPhase;
+  hostId: string | null;
+  settings: MatchSettings;
+  players: LobbyPlayer[];
 }
 
 /** A player's leader avatar pose, sent for first-person play. */
@@ -45,11 +68,25 @@ export type ClientMessage =
   | { type: 'hello'; protocol: number; name: string }
   | { type: 'ping'; clientTime: number }
   | { type: 'chat'; text: string }
+  | { type: 'setEmpire'; empireId: EmpireId }
+  | { type: 'setReady'; ready: boolean }
+  /** Host only. */
+  | { type: 'setMatchSettings'; settings: MatchSettings }
+  /** Host only; everyone must be ready. */
+  | { type: 'startMatch' }
   | ({ type: 'pose' } & Pose);
 
 // ---------------------------------------------------------------- server → client
 
-export type ServerErrorCode = 'protocol_mismatch' | 'server_full' | 'bad_message' | 'not_joined';
+export type ServerErrorCode =
+  | 'protocol_mismatch'
+  | 'server_full'
+  | 'bad_message'
+  | 'not_joined'
+  | 'not_host'
+  | 'not_ready'
+  | 'match_in_progress'
+  | 'too_many_players';
 
 export type ServerMessage =
   | {
@@ -57,10 +94,10 @@ export type ServerMessage =
       playerId: string;
       tickRate: number;
       serverTick: number;
-      players: PlayerInfo[];
+      lobby: LobbyState;
     }
-  | { type: 'playerJoined'; player: PlayerInfo }
-  | { type: 'playerLeft'; playerId: string }
+  | { type: 'lobbyState'; lobby: LobbyState }
+  | { type: 'matchStarted'; lobby: LobbyState }
   | { type: 'pong'; clientTime: number; serverTime: number }
   | { type: 'chat'; playerId: string; text: string; serverTime: number }
   | { type: 'snapshot'; tick: number; players: PlayerSnapshot[] }
@@ -85,6 +122,16 @@ export function decodeClientMessage(raw: string): ClientMessage | null {
       return isFiniteNumber(m.clientTime) ? { type: 'ping', clientTime: m.clientTime } : null;
     case 'chat':
       return typeof m.text === 'string' ? { type: 'chat', text: m.text } : null;
+    case 'setEmpire':
+      return isEmpireId(m.empireId) ? { type: 'setEmpire', empireId: m.empireId } : null;
+    case 'setReady':
+      return typeof m.ready === 'boolean' ? { type: 'setReady', ready: m.ready } : null;
+    case 'setMatchSettings': {
+      const settings = parseMatchSettings(m.settings);
+      return settings ? { type: 'setMatchSettings', settings } : null;
+    }
+    case 'startMatch':
+      return { type: 'startMatch' };
     case 'pose':
       return isFiniteNumber(m.x) && isFiniteNumber(m.y) && isFiniteNumber(m.z) && isFiniteNumber(m.rotY)
         ? { type: 'pose', x: m.x, y: m.y, z: m.z, rotY: m.rotY }
@@ -103,8 +150,8 @@ export function decodeServerMessage(raw: string): ServerMessage | null {
   if (!m || typeof m.type !== 'string') return null;
   const known: ServerMessage['type'][] = [
     'welcome',
-    'playerJoined',
-    'playerLeft',
+    'lobbyState',
+    'matchStarted',
     'pong',
     'chat',
     'snapshot',

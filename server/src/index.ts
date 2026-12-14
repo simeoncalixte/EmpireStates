@@ -15,6 +15,7 @@ const http = createServer((req, res) => {
       JSON.stringify({
         ok: true,
         protocol: PROTOCOL_VERSION,
+        phase: game.currentPhase,
         players: game.playerCount,
         tick: game.currentTick,
       }),

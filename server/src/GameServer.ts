@@ -1,15 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import type { WebSocket, WebSocketServer } from 'ws';
 import {
+  DEFAULT_EMPIRE,
+  DEFAULT_MATCH_SETTINGS,
   MAX_PLAYERS,
   PROTOCOL_VERSION,
   SERVER_TICK_RATE,
   decodeClientMessage,
   encode,
+  getMapSize,
   sanitizeChat,
   sanitizeName,
   type ClientMessage,
-  type PlayerInfo,
+  type LobbyPlayer,
+  type LobbyState,
+  type MatchPhase,
+  type MatchSettings,
   type PlayerSnapshot,
   type Pose,
   type ServerErrorCode,
@@ -28,22 +34,29 @@ export const MAX_MESSAGE_BYTES = 16 * 1024;
 interface Session {
   id: string;
   ws: WebSocket;
-  info: PlayerInfo | null;
+  /** Set once the player has said hello and joined the lobby. */
+  player: LobbyPlayer | null;
+  joinedAt: number;
   pose: Pose | null;
   alive: boolean;
   helloTimer: NodeJS.Timeout | null;
 }
 
 /**
- * The multiplayer server: tracks connected players, relays chat and avatar poses,
- * and runs a fixed tick that broadcasts snapshots.
+ * The multiplayer server: one lobby and one match at a time.
  *
- * This is a scaffold. As gameplay arrives, the server becomes authoritative:
- * it runs the shared simulation each tick and clients send commands
- * ("place hut here", "send villagers there") instead of results.
+ * Lobby: players join, pick empires and ready up; the host (first to join)
+ * picks map settings and starts the match. Every client then generates the
+ * same world from the shared settings.
+ *
+ * In game: relays chat and leader poses, broadcasting snapshots every tick.
+ * Later the server becomes authoritative: it runs the simulation each tick and
+ * clients send commands ("place hut here") instead of results.
  */
 export class GameServer {
   private readonly sessions = new Map<string, Session>();
+  private phase: MatchPhase = 'lobby';
+  private settings: MatchSettings = { ...DEFAULT_MATCH_SETTINGS };
   private tick = 0;
   private tickTimer: NodeJS.Timeout | null = null;
   private heartbeatTimer: NodeJS.Timeout | null = null;
@@ -65,13 +78,15 @@ export class GameServer {
   }
 
   get playerCount(): number {
-    let count = 0;
-    for (const s of this.sessions.values()) if (s.info) count++;
-    return count;
+    return this.joined().length;
   }
 
   get currentTick(): number {
     return this.tick;
+  }
+
+  get currentPhase(): MatchPhase {
+    return this.phase;
   }
 
   // ------------------------------------------------------------ connections
@@ -80,7 +95,8 @@ export class GameServer {
     const session: Session = {
       id: randomUUID(),
       ws,
-      info: null,
+      player: null,
+      joinedAt: 0,
       pose: null,
       alive: true,
       helloTimer: null,
@@ -88,7 +104,7 @@ export class GameServer {
     this.sessions.set(session.id, session);
 
     session.helloTimer = setTimeout(() => {
-      if (!session.info) ws.close(4000, 'No hello received');
+      if (!session.player) ws.close(4000, 'No hello received');
     }, HELLO_TIMEOUT_MS);
 
     ws.on('pong', () => {
@@ -109,10 +125,15 @@ export class GameServer {
   private onClose(session: Session): void {
     if (session.helloTimer) clearTimeout(session.helloTimer);
     this.sessions.delete(session.id);
-    if (session.info) {
-      log.info(`${session.info.name} left (${this.playerCount} online)`);
-      this.broadcast({ type: 'playerLeft', playerId: session.id });
+    if (!session.player) return;
+
+    log.info(`${session.player.name} left (${this.playerCount} online)`);
+    if (this.playerCount === 0 && this.phase === 'inGame') {
+      log.info('Everyone left; back to the lobby');
+      this.phase = 'lobby';
     }
+    if (this.phase === 'lobby') this.assignSlots();
+    this.broadcastLobby();
   }
 
   // ------------------------------------------------------------ messages
@@ -122,7 +143,8 @@ export class GameServer {
     if (message.type === 'ping') {
       return this.send(session, { type: 'pong', clientTime: message.clientTime, serverTime: Date.now() });
     }
-    if (!session.info) return this.sendError(session, 'not_joined', 'Send hello first');
+    const player = session.player;
+    if (!player) return this.sendError(session, 'not_joined', 'Send hello first');
 
     switch (message.type) {
       case 'chat': {
@@ -130,17 +152,43 @@ export class GameServer {
         if (text) this.broadcast({ type: 'chat', playerId: session.id, text, serverTime: Date.now() });
         break;
       }
+      case 'setEmpire':
+        if (this.phase !== 'lobby') return;
+        player.empireId = message.empireId;
+        this.broadcastLobby();
+        break;
+      case 'setReady':
+        if (this.phase !== 'lobby') return;
+        player.ready = message.ready;
+        this.broadcastLobby();
+        break;
+      case 'setMatchSettings':
+        if (this.phase !== 'lobby') return;
+        if (!this.isHost(session)) return this.sendError(session, 'not_host', 'Only the host can change map settings');
+        this.settings = message.settings;
+        this.broadcastLobby();
+        break;
+      case 'startMatch':
+        this.onStartMatch(session);
+        break;
       case 'pose':
-        session.pose = { x: message.x, y: message.y, z: message.z, rotY: message.rotY };
+        if (this.phase === 'inGame') {
+          session.pose = { x: message.x, y: message.y, z: message.z, rotY: message.rotY };
+        }
         break;
     }
   }
 
   private onHello(session: Session, protocol: number, rawName: string): void {
-    if (session.info) return; // Already joined; ignore repeats.
+    if (session.player) return; // Already joined; ignore repeats.
     if (protocol !== PROTOCOL_VERSION) {
-      this.sendError(session, 'protocol_mismatch', `Server speaks protocol ${PROTOCOL_VERSION}`);
+      this.sendError(session, 'protocol_mismatch', `Server speaks protocol ${PROTOCOL_VERSION}; please update the game`);
       session.ws.close(4001, 'Protocol mismatch');
+      return;
+    }
+    if (this.phase === 'inGame') {
+      this.sendError(session, 'match_in_progress', 'A match is in progress; try again when it ends');
+      session.ws.close(4003, 'Match in progress');
       return;
     }
     if (this.playerCount >= MAX_PLAYERS) {
@@ -150,27 +198,62 @@ export class GameServer {
     }
 
     if (session.helloTimer) clearTimeout(session.helloTimer);
-    session.info = { id: session.id, name: sanitizeName(rawName), color: this.pickColor() };
+    session.joinedAt = Date.now();
+    session.player = {
+      id: session.id,
+      name: sanitizeName(rawName),
+      color: this.pickColor(),
+      empireId: DEFAULT_EMPIRE,
+      ready: false,
+      slot: 0,
+    };
+    this.assignSlots();
 
     this.send(session, {
       type: 'welcome',
       playerId: session.id,
       tickRate: SERVER_TICK_RATE,
       serverTick: this.tick,
-      players: this.playerList(),
+      lobby: this.lobbyState(),
     });
-    this.broadcast({ type: 'playerJoined', player: session.info }, session.id);
-    log.info(`${session.info.name} joined (${this.playerCount} online)`);
+    this.broadcastLobby(session.id);
+    log.info(`${session.player.name} joined (${this.playerCount} online)`);
+  }
+
+  private onStartMatch(session: Session): void {
+    if (this.phase !== 'lobby') return;
+    if (!this.isHost(session)) return this.sendError(session, 'not_host', 'Only the host can start the match');
+    const players = this.joined();
+    if (!players.every((s) => s.player?.ready)) {
+      return this.sendError(session, 'not_ready', 'Everyone must be ready');
+    }
+    const maxPlayers = getMapSize(this.settings.mapSize).maxPlayers;
+    if (players.length > maxPlayers) {
+      return this.sendError(
+        session,
+        'too_many_players',
+        `${getMapSize(this.settings.mapSize).label} maps hold up to ${maxPlayers} players`,
+      );
+    }
+
+    this.phase = 'inGame';
+    this.assignSlots();
+    log.info(
+      `Match started: ${this.settings.mapType}/${this.settings.mapSize} seed ${this.settings.seed}, ` +
+        `${players.length} player(s)`,
+    );
+    this.broadcast({ type: 'matchStarted', lobby: this.lobbyState() });
   }
 
   // ------------------------------------------------------------ tick
 
   private step(): void {
     this.tick++;
+    if (this.phase !== 'inGame') return;
     // Future: run the authoritative simulation here.
     const players: PlayerSnapshot[] = [];
     for (const s of this.sessions.values()) {
-      if (s.info && s.pose) players.push({ id: s.id, ...s.pose });
+      if (s.player && s.pose) players.push({ id: s.id, ...s.pose });
     }
     if (players.length > 0) this.broadcast({ type: 'snapshot', tick: this.tick, players });
   }
@@ -186,16 +269,39 @@ export class GameServer {
     }
   }
 
-  // ------------------------------------------------------------ helpers
+  // ------------------------------------------------------------ lobby helpers
 
-  private playerList(): PlayerInfo[] {
-    const list: PlayerInfo[] = [];
-    for (const s of this.sessions.values()) if (s.info) list.push(s.info);
-    return list;
+  /** Joined sessions in join order; the first is the host. */
+  private joined(): Session[] {
+    return [...this.sessions.values()].filter((s) => s.player).sort((a, b) => a.joinedAt - b.joinedAt);
+  }
+
+  private isHost(session: Session): boolean {
+    return this.joined()[0]?.id === session.id;
+  }
+
+  private assignSlots(): void {
+    this.joined().forEach((s, i) => {
+      if (s.player) s.player.slot = i;
+    });
+  }
+
+  private lobbyState(): LobbyState {
+    const players = this.joined().map((s) => ({ ...s.player! }));
+    return {
+      phase: this.phase,
+      hostId: players[0]?.id ?? null,
+      settings: { ...this.settings },
+      players,
+    };
+  }
+
+  private broadcastLobby(exceptId?: string): void {
+    this.broadcast({ type: 'lobbyState', lobby: this.lobbyState() }, exceptId);
   }
 
   private pickColor(): string {
-    const used = new Set(this.playerList().map((p) => p.color));
+    const used = new Set(this.joined().map((s) => s.player?.color));
     return PLAYER_COLORS.find((c) => !used.has(c)) ?? PLAYER_COLORS[0]!;
   }
 
@@ -211,7 +317,7 @@ export class GameServer {
   private broadcast(message: ServerMessage, exceptId?: string): void {
     const data = encode(message);
     for (const s of this.sessions.values()) {
-      if (s.info && s.id !== exceptId && s.ws.readyState === s.ws.OPEN) s.ws.send(data);
+      if (s.player && s.id !== exceptId && s.ws.readyState === s.ws.OPEN) s.ws.send(data);
     }
   }
 }

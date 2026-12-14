@@ -5,7 +5,7 @@ Start in the Stone Age with a few huts and grow your people through the ages, sw
 between an overhead view to plan and build and a first-person view to walk your
 streets and lead your people into battle. Multiplayer with friends over WebSockets.
 
-**Status:** Milestone 1 (project setup and core architecture) complete.
+**Status:** Milestone 1 complete, plus the start screen, large worlds (up to 6 × 6 km) with six map types, a multiplayer lobby, and a 20,000-unit stress test.
 
 ![Milestone 1: Stone Age valley](docs/milestone-1.png)
 
@@ -192,9 +192,9 @@ Notes on the roster:
 
 ### Technical goals
 
-- **Scale:** hundreds of villagers and units on screen early, aiming for thousands in
-  later epochs, using instanced rendering, a fixed-timestep simulation, and moving the
-  simulation into Web Workers when needed.
+- **Scale: at least 20,000 units plus players** in a match, on maps up to 6 × 6 km with
+  hundreds of thousands of trees, rocks and bushes. Units and resources live in typed
+  arrays and are drawn with instancing; the simulation moves into Web Workers when needed.
 - **Fair multiplayer:** the server becomes authoritative. Clients send commands, the
   server runs the shared simulation, and seeded maps keep every player's world identical.
 - **Data-driven content:** resources, buildings, units and epochs are defined as data in
@@ -225,7 +225,6 @@ multiplayer battles come once that core is fun.
   for in the first wave.
 - **What an empire looks like after it historically ended,** for example Rome in the
   Industrial era.
-- **Match size:** how many players per game, and on how big a map.
 
 ## Stack
 
@@ -235,7 +234,7 @@ multiplayer battles come once that core is fun.
 | Language | TypeScript everywhere |
 | Client dev server / build | [Vite](https://vite.dev) |
 | Multiplayer server | Node.js + [ws](https://github.com/websockets/ws) |
-| Shared code | `@empire/shared`: protocol, resource and building definitions |
+| Shared code | `@empire/shared`: protocol, empires, eras, maps, resources and buildings |
 | Planned | Rapier (physics), recast-navigation-js (pathfinding), glTF + KTX2 asset pipeline |
 
 ## Getting started (macOS)
@@ -251,8 +250,8 @@ multiplayer battles come once that core is fun.
    ```bash
    npm run dev
    ```
-   The game opens at <http://localhost:5173>, and the server listens on port 3001.
-   Open a second browser tab to see a second player join.
+   The game opens at <http://localhost:5173> on the start screen, and the server listens
+   on port 3001. To try multiplayer, choose **Multiplayer → Connect** in two browser tabs.
 
 Other scripts:
 
@@ -267,31 +266,68 @@ Other scripts:
 Server health check: <http://localhost:3001/health>.
 To point the client at another server, copy `client/.env.example` to `client/.env.local`.
 
-### Controls (Milestone 1)
+### Start screen
+
+- **Campaign:** chapters that follow one empire through history. Chapter I, *The First
+  Fire* (Paleolithic), is an early preview; later chapters are listed as coming soon.
+- **Free Play:** pick any of the 50 empires, a map type, a map size and a seed, and
+  optionally spawn 1,000 / 5,000 / 20,000 test units to check performance.
+- **Multiplayer:** connect to a server, then in the lobby each player picks an empire and
+  readies up; the host chooses the map and starts the match. Every client generates the
+  same world from the host's settings, and each player starts at their own town site.
+- **Settings:** player name, graphics quality (low / medium / high: shadows, resolution
+  and view distance), field of view, mouse sensitivity, invert Y and the performance panel.
+  Saved in the browser.
+
+### Maps
+
+| Type | Character |
+| --- | --- |
+| Continental | rolling grassland and forests, lakes, mountain ranges between regions |
+| River Valley | a great river across fertile lowlands, hills and mountains on either side |
+| Highlands | rugged mountains and high valleys |
+| Archipelago | islands of every size in a shallow sea |
+| Steppe | vast open grassland with few trees |
+| Coast | an ocean shore rising into hills and mountains inland |
+
+| Size | Area | Players |
+| --- | --- | --- |
+| Small | 1 × 1 km | 1–2 |
+| Medium | 2 × 2 km | up to 4 |
+| Large | 4 × 4 km | up to 8 |
+| Huge | 6 × 6 km | up to 8 |
+
+### Controls
 
 - Left-drag: rotate camera
-- Right-drag: pan
-- Scroll: zoom
-- `` ` ``: toggle the debug panel
+- Right-drag: pan (faster when zoomed out)
+- Scroll: zoom, all the way out to see the whole map
+- Esc: pause menu
+- `` ` ``: toggle the performance panel
 
 ## Project layout
 
 ```
 client/                 three.js game (Vite)
   src/
-    core/               game loop, rendering, input, ECS, game state
-    world/              terrain, map generation, placeholder props
+    app/                start screen flow, settings
+    core/               game loop, rendering, input, ECS, game state, match setup
+    world/              heightfield, map types, chunked terrain, resources, map generation
+    units/              unit simulation (currently the stress-test units)
     net/                WebSocket client
-    ui/                 HUD and debug overlay
+    ui/                 menus, empire picker, debug overlay
     player/             first-person leader avatar (Milestone 2)
     villagers/          villager AI (Milestone 4)
 server/                 Node WebSocket server
   src/
     index.ts            HTTP + WebSocket entry point
-    GameServer.ts       sessions, messages, tick loop
+    GameServer.ts       lobby, match start, messages, tick loop
 shared/                 code used by both client and server
   src/
     protocol.ts         message types, validation
+    empires.ts          the 50 playable empires
+    eras.ts             the 11 historical eras
+    maps.ts             map types, sizes, match settings
     resources.ts        wood / stone / food
     buildings.ts        building definitions and costs
 ```
@@ -302,16 +338,26 @@ shared/                 code used by both client and server
   per second no matter the frame rate, and rendering runs as fast as the browser allows.
   This keeps villagers and combat consistent across machines, which matters for multiplayer.
 - **Entity-component system** (`client/src/core/ecs.ts`): game objects are entities with
-  data components (`Transform`, `ResourceNode`, `Building`). Systems are functions that run each step.
+  data components (`Transform`, `Building`). Systems are functions that run each step.
 - **One shared GameState** holds the stockpile and population, so resources gathered
   from either view end up in one place.
-- **Instanced rendering**: each kind of prop (trees, rocks, bushes) is a single
-  `InstancedMesh`, so about 1,000 objects cost a handful of draw calls.
-- **Seeded maps**: the same seed always produces the same world, so every player in a
-  multiplayer game sees the same map.
-- **Server** (`server/`): tracks players, relays chat and avatar poses, and broadcasts
-  snapshots at 10 ticks/s. All client messages are validated. The plan is for the server
-  to become authoritative: clients send commands, and the server runs the simulation.
+- **Large worlds** (`client/src/world/`): a heightfield covers the whole map (2 m or 4 m
+  grid). The terrain is drawn as 64 × 64-cell chunks with four levels of detail chosen by
+  distance, and skirts hide seams between chunks. Map types are height functions built
+  from layered noise (`mapTypes.ts`).
+- **Resources at scale** (`ResourceField.ts`): trees, rocks and bushes live in flat typed
+  arrays (a Huge map has about 300,000) and are drawn per chunk with one `InstancedMesh`
+  per type; chunks beyond the view distance are hidden.
+- **Units at scale** (`units/TestUnits.ts`): positions are struct-of-arrays, updated each
+  simulation step and written straight into one `InstancedMesh`, so 20,000 units are one
+  draw call. Real villagers and soldiers will use the same layout.
+- **Seeded maps**: the same seed, type and size always produce the same world, including
+  a town site for every possible player, so every player in a match sees the same map.
+- **Server** (`server/`): one lobby and one match at a time. Players join, pick empires and
+  ready up; the host picks the map and starts. In game it relays chat and avatar poses and
+  broadcasts snapshots at 10 ticks/s. All client messages are validated. The plan is for
+  the server to become authoritative: clients send commands, and the server runs the
+  simulation.
 
 ## Roadmap
 
