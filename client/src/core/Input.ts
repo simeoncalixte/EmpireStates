@@ -20,6 +20,9 @@ export class Input {
   readonly pointerDelta = { x: 0, y: 0 };
   /** Wheel movement since last frame. Positive = scroll down / zoom out. */
   wheelDelta = 0;
+  /** A left click (press and release without dragging) this frame, in canvas pixels. */
+  click: { x: number; y: number } | null = null;
+  private pressAt: { x: number; y: number; time: number } | null = null;
 
   constructor(private readonly target: HTMLElement) {
     window.addEventListener('keydown', this.onKeyDown);
@@ -73,6 +76,7 @@ export class Input {
     this.pointerDelta.x = 0;
     this.pointerDelta.y = 0;
     this.wheelDelta = 0;
+    this.click = null;
   }
 
   private onKeyDown = (e: KeyboardEvent): void => {
@@ -95,10 +99,19 @@ export class Input {
   private onPointerDown = (e: PointerEvent): void => {
     this.buttonsDown.add(e.button);
     this.buttonsPressed.add(e.button);
+    if (e.button === 0) this.pressAt = { x: e.clientX, y: e.clientY, time: performance.now() };
   };
 
   private onPointerUp = (e: PointerEvent): void => {
     this.buttonsDown.delete(e.button);
+    const p = this.pressAt;
+    this.pressAt = null;
+    if (e.button !== 0 || !p) return;
+    const moved = Math.hypot(e.clientX - p.x, e.clientY - p.y);
+    if (moved < 6 && performance.now() - p.time < 450) {
+      const rect = this.target.getBoundingClientRect();
+      this.click = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+    }
   };
 
   private onPointerMove = (e: PointerEvent): void => {

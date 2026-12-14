@@ -1,22 +1,42 @@
-import type { PerspectiveCamera, Vector3 } from 'three';
+import { Vector3, type PerspectiveCamera } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import type { HeightField } from '../world/HeightField';
+
+export interface Bounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+interface Flight {
+  fromTarget: Vector3;
+  toTarget: Vector3;
+  offset: Vector3;
+  start: number;
+  duration: number;
+  resolve: () => void;
+}
 
 /**
- * Temporary camera: orbit around a point to inspect the map.
- * Left-drag rotates, right-drag pans, scroll zooms (all the way out to see the whole map).
+ * Temporary camera: orbit around a point to inspect the world.
+ * Left-drag rotates, right-drag pans, scroll zooms. Can fly smoothly between
+ * points (used for travelling between regions).
  *
  * Replaced in Milestone 3 by the real overhead RTS camera, and in Milestone 2/5
  * by the first-person view.
  */
 export class DebugCameraController {
   private readonly controls: OrbitControls;
+  private bounds: Bounds | null = null;
+  private flight: Flight | null = null;
+  private userEnabled = true;
 
   constructor(
     private readonly camera: PerspectiveCamera,
     domElement: HTMLElement,
-    private readonly field: HeightField,
+    private readonly heightAt: (x: number, z: number) => number,
     focus: Vector3,
+    maxDistance: number,
   ) {
     camera.position.set(focus.x + 70, focus.y + 75, focus.z + 95);
     this.controls = new OrbitControls(camera, domElement);
@@ -24,7 +44,7 @@ export class DebugCameraController {
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.minDistance = 8;
-    this.controls.maxDistance = Math.min(field.size * 0.9, 5000);
+    this.controls.maxDistance = maxDistance;
     this.controls.maxPolarAngle = Math.PI * 0.47;
     this.controls.screenSpacePanning = false;
     this.controls.zoomSpeed = 1.4;
@@ -36,26 +56,91 @@ export class DebugCameraController {
     return this.controls.target;
   }
 
+  get flying(): boolean {
+    return this.flight !== null;
+  }
+
   set enabled(value: boolean) {
-    this.controls.enabled = value;
+    this.userEnabled = value;
+    this.controls.enabled = value && !this.flight;
+  }
+
+  /** Keep the focus point inside an area (or anywhere, with null). */
+  setBounds(bounds: Bounds | null): void {
+    this.bounds = bounds;
+  }
+
+  /** Glide the camera so it looks at `target`, keeping the current angle and zoom. */
+  flyTo(target: Vector3, seconds: number): Promise<void> {
+    this.flight?.resolve();
+    return new Promise((resolve) => {
+      this.flight = {
+        fromTarget: this.controls.target.clone(),
+        toTarget: target.clone(),
+        offset: this.camera.position.clone().sub(this.controls.target),
+        start: performance.now(),
+        duration: Math.max(0.05, seconds) * 1000,
+        resolve,
+      };
+      this.controls.enabled = false;
+    });
+  }
+
+  /** Move instantly. */
+  jumpTo(target: Vector3): void {
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    this.controls.target.copy(target);
+    this.camera.position.copy(target).add(offset);
+    this.controls.update();
   }
 
   update(): void {
-    // Pan faster when zoomed out, so crossing a 6 km map doesn't take forever.
+    if (this.flight) {
+      const f = this.flight;
+      const t = Math.min(1, (performance.now() - f.start) / f.duration);
+      const e = t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2; // ease in-out
+      this.controls.target.lerpVectors(f.fromTarget, f.toTarget, e);
+      this.controls.target.y = this.heightAt(this.controls.target.x, this.controls.target.z);
+      this.camera.position.copy(this.controls.target).add(f.offset);
+      this.camera.lookAt(this.controls.target);
+      this.keepAboveGround();
+      if (t >= 1) {
+        this.flight = null;
+        this.controls.enabled = this.userEnabled;
+        this.controls.update();
+        f.resolve();
+      }
+      return;
+    }
+
+    // Pan faster when zoomed out, so crossing a big region doesn't take forever.
     this.controls.panSpeed = Math.max(1, this.camera.position.distanceTo(this.controls.target) / 120);
     this.controls.update();
 
-    // Keep the focus point on the map and the camera above the ground.
     const t = this.controls.target;
-    const half = this.field.half - 20;
-    t.x = Math.max(-half, Math.min(half, t.x));
-    t.z = Math.max(-half, Math.min(half, t.z));
-    t.y = Math.max(0, this.field.heightAt(t.x, t.z));
-    const ground = this.field.heightAt(this.camera.position.x, this.camera.position.z) + 2;
-    if (this.camera.position.y < ground) this.camera.position.y = ground;
+    if (this.bounds) {
+      const b = this.bounds;
+      const m = 20;
+      const x = Math.max(b.minX + m, Math.min(b.maxX - m, t.x));
+      const z = Math.max(b.minZ + m, Math.min(b.maxZ - m, t.z));
+      if (x !== t.x || z !== t.z) {
+        this.camera.position.x += x - t.x;
+        this.camera.position.z += z - t.z;
+        t.x = x;
+        t.z = z;
+      }
+    }
+    t.y = Math.max(0, this.heightAt(t.x, t.z));
+    this.keepAboveGround();
   }
 
   dispose(): void {
+    this.flight?.resolve();
     this.controls.dispose();
+  }
+
+  private keepAboveGround(): void {
+    const ground = this.heightAt(this.camera.position.x, this.camera.position.z) + 2;
+    if (this.camera.position.y < ground) this.camera.position.y = ground;
   }
 }

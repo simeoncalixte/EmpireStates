@@ -13,12 +13,14 @@ export class HeightField {
   readonly cells: number;
   readonly heights: Float32Array;
 
-  constructor(size: number, cellSize: number) {
+  constructor(size: number, cellSize: number, heights?: Float32Array) {
     this.size = size;
     this.half = size / 2;
     this.cellSize = cellSize;
     this.cells = Math.round(size / cellSize);
-    this.heights = new Float32Array((this.cells + 1) * (this.cells + 1));
+    const n = (this.cells + 1) * (this.cells + 1);
+    if (heights && heights.length !== n) throw new Error(`Height data has ${heights.length} values, expected ${n}`);
+    this.heights = heights ?? new Float32Array(n);
   }
 
   /** World X (or Z) of grid column (or row) i. */

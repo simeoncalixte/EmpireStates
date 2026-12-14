@@ -1,17 +1,20 @@
+import { Raycaster, Vector2, type Object3D } from 'three';
 import {
   BUILDING_DEFS,
   RESOURCE_INFO,
   RESOURCE_TYPES,
   getEmpire,
   getMapSize,
-  getMapType,
   type MatchSettings,
 } from '@empire/shared';
 import { GRAPHICS_PROFILES, type Settings } from '../app/settings';
 import type { NetClient } from '../net/NetClient';
 import { DebugOverlay } from '../ui/DebugOverlay';
+import { RegionUI } from '../ui/RegionUI';
 import { TestUnits, type UnitGroup } from '../units/TestUnits';
-import { WorldMap, type ProgressFn, type WorldPlayer } from '../world/WorldMap';
+import { GlobalWorld } from '../world/GlobalWorld';
+import type { Region, WorldPlayer } from '../world/Region';
+import type { ProgressFn } from '../world/regionGen';
 import { createComponentStores, type Components } from './components';
 import { DebugCameraController } from './DebugCameraController';
 import { World, type System } from './ecs';
@@ -36,9 +39,14 @@ export interface GameConfig {
 
 /** Simulation steps per second. 30 is plenty for an RTS and keeps CPU cost down. */
 const SIM_RATE = 30;
+/** Fog of war is recomputed this often (seconds). */
+const FOG_INTERVAL = 0.25;
+/** Vision radius of buildings, units and scouting parties (m). */
+const VISION = { building: 170, unit: 28, scout: 260 };
+const RIVAL_COLOR = '#29a3d6';
 
 /**
- * One match: the generated world, the ECS, shared game state, camera and main loop.
+ * One match: the global world, the ECS, shared game state, camera and main loop.
  * Created by the App when a match starts and disposed when the player quits.
  */
 export class Game {
@@ -54,13 +62,19 @@ export class Game {
 
   private readonly camera: DebugCameraController;
   private readonly overlay: DebugOverlay;
+  private readonly regionUI: RegionUI;
   private readonly units: TestUnits | null;
+  private readonly raycaster = new Raycaster();
+  private readonly ndc = new Vector2();
   private drawDistance: number;
   private paused = false;
+  private traveling = false;
+  private fogTimer = 0;
+  private panelTimer = 0;
 
   private constructor(
     readonly config: GameConfig,
-    readonly world: WorldMap,
+    readonly world: GlobalWorld,
     private readonly render: RenderContext,
     private readonly input: Input,
     private readonly net: NetClient | null,
@@ -69,22 +83,22 @@ export class Game {
     this.components = createComponentStores(this.ecs);
     this.drawDistance = GRAPHICS_PROFILES[settings.graphics].drawDistance;
 
-    // Buildings become entities; the local player's housing sets the population cap.
-    for (const b of world.buildings) {
-      const entity = this.ecs.createEntity();
-      this.components.transform.set(entity, { position: b.position, rotationY: b.rotationY, scale: 1 });
-      this.components.building.set(entity, { type: b.type, owner: b.owner });
-      if (b.owner === config.localSlot) this.state.housingCapacity += BUILDING_DEFS[b.type].housing;
-    }
+    // Buildings become entities as regions load; local housing sets the population cap.
+    for (const r of world.regions) if (r.full) this.registerBuildings(r);
+    world.onRegionLoaded = (r) => this.registerBuildings(r);
 
-    const home = world.starts[config.localSlot] ?? world.starts[0]!;
-    this.camera = new DebugCameraController(render.camera, render.canvas, world.field, home);
+    const maxZoom = Math.min(world.regionSize * 0.9, 5000);
+    this.camera = new DebugCameraController(render.camera, render.canvas, (x, z) => world.heightAt(x, z), world.landmark(world.home), maxZoom);
+    this.camera.setBounds(world.focusBounds());
 
     this.units = config.testUnits > 0 ? this.createTestUnits(config.testUnits) : null;
-    if (this.units) this.render.scene.add(this.units.mesh);
 
+    this.regionUI = new RegionUI(world, config.localSlot, (index) => void this.travelTo(index));
+    this.regionUI.refresh(false);
+    this.regionUI.setStatus('');
     this.overlay = new DebugOverlay(() => this.debugText(), settings.showDebugPanel);
     this.applySettings(settings);
+    this.updateFog();
 
     this.loop = new GameLoop(
       {
@@ -95,7 +109,7 @@ export class Game {
     );
   }
 
-  /** Generate the world and build a ready-to-start match. */
+  /** Generate the home region and build a ready-to-start match. */
   static async create(
     config: GameConfig,
     render: RenderContext,
@@ -105,8 +119,11 @@ export class Game {
     progress: ProgressFn,
   ): Promise<Game> {
     const scene = render.resetScene();
-    const world = await WorldMap.generate({ settings: config.match, players: config.players }, progress);
-    scene.add(world.group);
+    const world = await GlobalWorld.create(
+      { settings: config.match, players: config.players, localSlot: config.localSlot },
+      progress,
+    );
+    scene.add(world.root);
     return new Game(config, world, render, input, net, settings);
   }
 
@@ -132,9 +149,63 @@ export class Game {
     this.loop.stop();
     this.camera.dispose();
     this.overlay.dispose();
+    this.regionUI.dispose();
     this.units?.dispose();
     this.world.dispose();
     this.render.disposeScene();
+  }
+
+  /**
+   * Move the focus to another region. Neighbours across a gate get a seamless
+   * fly-through (the destination is generated in the background on the way);
+   * distant regions fade out and in.
+   */
+  async travelTo(index: number): Promise<void> {
+    const world = this.world;
+    const from = world.focus;
+    const target = world.regions[index];
+    if (!target || this.traveling || target === from) return;
+    this.traveling = true;
+    const name = world.layout.label(target.info);
+    this.regionUI.refresh(true);
+    this.regionUI.setStatus(`Travelling to ${name}…`);
+    this.camera.setBounds(null);
+
+    const load = world.ensureFull(target, (f) => {
+      if (f < 1) this.regionUI.setStatus(`Travelling to ${name}… surveying ${Math.round(f * 100)}%`);
+    });
+
+    try {
+      const gate = from.gates.find((g) => g.to === index);
+      const entry = target.gates.find((g) => g.to === from.info.index);
+      if (gate && entry) {
+        await this.camera.flyTo(from.toWorld(gate.x, gate.z), 1.3);
+        await this.camera.flyTo(target.toWorld(entry.x, entry.z), 1.5);
+        await load;
+        world.setFocus(target);
+        world.scout(target, entry.x, entry.z);
+        this.updateFog();
+        this.regionUI.refresh(true);
+        await this.camera.flyTo(world.landmark(target), 1.4);
+      } else {
+        await this.regionUI.setFade(true);
+        await load;
+        world.setFocus(target);
+        if (!target.full?.start) world.scout(target, 0, 0);
+        this.updateFog();
+        this.camera.jumpTo(world.landmark(target));
+        await this.regionUI.setFade(false);
+      }
+    } catch (err) {
+      console.error(err);
+      this.regionUI.setStatus(`Could not reach ${name}`);
+      await new Promise((r) => setTimeout(r, 1500));
+    } finally {
+      this.camera.setBounds(world.focusBounds());
+      this.traveling = false;
+      this.regionUI.setStatus('');
+      this.regionUI.refresh(false);
+    }
   }
 
   /** One fixed simulation step. */
@@ -143,56 +214,116 @@ export class Game {
     this.state.elapsed += dt;
     this.units?.step(dt);
     for (const system of this.systems) system(this.ecs, dt);
+
+    this.fogTimer += dt;
+    if (this.fogTimer >= FOG_INTERVAL) {
+      this.fogTimer = 0;
+      this.updateFog();
+    }
   }
 
   /** One rendered frame: per-frame input, camera, then draw. */
-  private frame(_alpha: number, _frameDt: number): void {
+  private frame(_alpha: number, frameDt: number): void {
     this.overlay.begin();
 
     if (!this.paused) {
       if (this.input.wasPressed('Escape')) this.onPauseRequested?.();
       if (this.input.wasPressed('Backquote')) this.overlay.toggle();
+      if (this.input.wasPressed('KeyM')) this.regionUI.togglePanel();
+      if (this.input.click && !this.traveling) this.handleClick(this.input.click.x, this.input.click.y);
     }
     this.camera.update();
     this.world.update(this.render.camera, this.drawDistance);
     this.render.follow(this.camera.focus, this.drawDistance);
-    this.units?.syncInstances();
-    this.render.render();
+    const homeFog = this.world.home.fog;
+    this.units?.syncInstances((x, z) => homeFog.isVisible(x, z));
+    const canvas = this.render.canvas;
+    this.regionUI.update(this.render.camera, canvas.clientWidth, canvas.clientHeight);
 
+    this.panelTimer += frameDt;
+    if (this.panelTimer > 2 && !this.traveling) {
+      this.panelTimer = 0;
+      this.regionUI.refresh(false);
+    }
+
+    this.render.render();
     this.overlay.end();
     this.input.endFrame();
   }
 
-  private createTestUnits(count: number): TestUnits {
-    // Groups of ~400 people spread over the land, coloured by player.
-    const colors = this.config.players.map((p) => p.color);
-    if (colors.length === 0) colors.push('#e4572e');
-    const field = this.world.field;
-    const groupCount = Math.max(1, Math.round(count / 400));
+  /** Clicking a neighbouring region's land travels there. */
+  private handleClick(x: number, y: number): void {
+    const canvas = this.render.canvas;
+    this.ndc.set((x / canvas.clientWidth) * 2 - 1, -(y / canvas.clientHeight) * 2 + 1);
+    this.raycaster.setFromCamera(this.ndc, this.render.camera);
+    const targets: Object3D[] = this.world.root.children.filter((c) => c.name.startsWith('lowres:'));
+    const hit = this.raycaster.intersectObjects(targets, true)[0];
+    if (!hit) return;
+    const region = this.world.regionAt(hit.point.x, hit.point.z);
+    if (region && region !== this.world.focus) void this.travelTo(region.info.index);
+  }
+
+  /** Recompute what the local player can see in every region where they have eyes. */
+  private updateFog(): void {
+    const local = this.config.localSlot;
+    for (const region of this.world.regions) {
+      const ownBuildings = region.full?.buildings.filter((b) => b.owner === local) ?? [];
+      const isHome = region === this.world.home;
+      if (!isHome && ownBuildings.length === 0 && region.scoutPoints.length === 0) continue;
+      const fog = region.fog;
+      fog.beginVision();
+      for (const b of ownBuildings) fog.reveal(b.position.x, b.position.z, VISION.building);
+      for (const [sx, sz] of region.scoutPoints) fog.reveal(sx, sz, VISION.scout);
+      if (isHome) this.units?.forEachOwn((ux, uz) => fog.reveal(ux, uz, VISION.unit));
+      fog.commit();
+    }
+  }
+
+  private registerBuildings(region: Region): void {
+    for (const b of region.full?.buildings ?? []) {
+      const entity = this.ecs.createEntity();
+      this.components.transform.set(entity, { position: b.position, rotationY: b.rotationY, scale: 1 });
+      this.components.building.set(entity, { type: b.type, owner: b.owner });
+      if (b.owner === this.config.localSlot) this.state.housingCapacity += BUILDING_DEFS[b.type].housing;
+    }
+    this.state.emitChange();
+  }
+
+  private createTestUnits(count: number): TestUnits | null {
+    const home = this.world.home.full;
+    if (!home) return null;
+    // Groups of ~400 people spread over the home region: half yours, half a rival's.
+    const local = this.config.players.find((p) => p.slot === this.config.localSlot);
+    const field = home.field;
+    const water = this.world.home.terrain.gen.waterLevel;
+    const groupCount = Math.max(2, Math.round(count / 400));
     const groups: UnitGroup[] = [];
     for (let g = 0; g < groupCount; g++) {
-      // Spread groups with a golden-angle spiral; groups that land in water move to a town site.
-      const r = Math.sqrt((g + 0.5) / groupCount) * field.half * 0.85;
+      const r = Math.sqrt((g + 0.5) / groupCount) * field.half * 0.8;
       const a = g * 2.39996;
       let x = Math.cos(a) * r;
       let z = Math.sin(a) * r;
-      if (field.heightAt(x, z) < this.world.waterLevel + 1) {
-        const s = this.world.starts[g % this.world.starts.length]!;
-        x = s.x;
-        z = s.z;
+      if (field.heightAt(x, z) < water + 1 && home.start) {
+        x = home.start.x;
+        z = home.start.z;
       }
-      groups.push({ x, z, color: colors[g % colors.length]! });
+      const own = g % 2 === 0;
+      groups.push({ x, z, own, color: own ? (local?.color ?? '#e4572e') : RIVAL_COLOR });
     }
-    return new TestUnits(field, this.world.waterLevel, groups, count, this.config.match.seed);
+    const units = new TestUnits(field, water, groups, count, this.config.match.seed);
+    home.group.add(units.mesh); // local coordinates of the home region
+    return units;
   }
 
   private debugText(): string {
     const s = this.state;
     const cfg = this.config;
+    const world = this.world;
+    const focus = world.focus;
     const local = cfg.players.find((p) => p.slot === cfg.localSlot);
     const info = this.render.renderer.info.render;
     const size = getMapSize(cfg.match.mapSize);
-    const res = this.world.resources.countByType;
+    const res = focus.full?.resources.countByType;
     const lines = [cfg.title, local ? getEmpire(local.empireId).name : '', ''];
     for (const type of RESOURCE_TYPES) {
       const r = RESOURCE_INFO[type];
@@ -200,10 +331,11 @@ export class Game {
     }
     lines.push(`${'Pop'.padEnd(9)} ${String(s.population).padStart(6)} / ${s.housingCapacity}`);
     lines.push('');
-    lines.push(`map       ${getMapType(cfg.match.mapType).label}, ${size.label}`);
-    lines.push(`          ${size.meters / 1000} × ${size.meters / 1000} km · seed ${cfg.match.seed}`);
-    lines.push(`objects   ${(res.wood + res.stone + res.food).toLocaleString()}`);
-    lines.push(`          ${res.wood.toLocaleString()} trees · ${res.stone.toLocaleString()} rocks`);
+    const km = (m: number) => `${m / 1000}`;
+    lines.push(`world     ${world.layout.cols}×${world.layout.rows} regions · ${km(world.layout.worldSize)} × ${km(world.layout.worldSize)} km`);
+    lines.push(`region    ${world.layout.label(focus.info)} (${km(size.meters)} km)`);
+    lines.push(`explored  ${Math.round(focus.fog.exploredFraction * 100)}% · loaded ${world.loadedRegionCount} regions`);
+    if (res) lines.push(`objects   ${(res.wood + res.stone + res.food).toLocaleString()} (${res.wood.toLocaleString()} trees)`);
     lines.push(`units     ${(this.units?.count ?? 0).toLocaleString()}`);
     lines.push(`draws     ${info.calls} · ${(info.triangles / 1e6).toFixed(2)}M tris`);
     lines.push(`sim tick  ${s.tick}  (${s.elapsed.toFixed(0)}s)`);
@@ -214,8 +346,9 @@ export class Game {
       for (const p of cfg.players) lines.push(`  ${p.slot === cfg.localSlot ? '▶' : '·'} ${p.name}`);
     }
     lines.push('');
-    lines.push('drag: rotate · right-drag: pan');
-    lines.push('scroll: zoom · esc: menu · `: panel');
+    lines.push('drag: rotate · right-drag: pan · scroll: zoom');
+    lines.push('click a gate or region: travel · M: map');
+    lines.push('esc: menu · `: panel');
     return lines.join('\n');
   }
 }

@@ -5,7 +5,7 @@ Start in the Stone Age with a few huts and grow your people through the ages, sw
 between an overhead view to plan and build and a first-person view to walk your
 streets and lead your people into battle. Multiplayer with friends over WebSockets.
 
-**Status:** Milestone 1 complete, plus the start screen, large worlds (up to 6 × 6 km) with six map types, a multiplayer lobby, and a 20,000-unit stress test.
+**Status:** Milestone 1 complete, plus the start screen, a global world of 5 × 5 regions (each up to 6 × 6 km) with fog of war and gates between regions, a multiplayer lobby, and a 20,000-unit stress test.
 
 ![Milestone 1: Stone Age valley](docs/milestone-1.png)
 
@@ -30,6 +30,27 @@ first-person game.
 - **Play with friends.** Multiplayer over WebSockets: build side by side, trade, or
   fight each other, with leaders able to meet face to face on the battlefield.
 - **Runs in a browser.** No install: share a link and play.
+
+### A global world
+
+The game combines *Empire Earth*'s wars across a whole continent with *Cities: Skylines*'
+detailed city-building. To do both at once, the world is a **grid of 5 × 5 regions**
+(like Skylines' 25 map tiles), each a full map of the chosen size:
+
+- **Your home region** uses the map type you chose; the others vary across the world
+  (steppe, river valleys, highlands, coasts, islands).
+- **Borders** between regions are mountain ranges, or sea between coastal and island
+  regions. Each border has one **gate**: a mountain pass or a land bridge. Gates are the
+  natural entry and exit points, and the choke points where wars are fought.
+- **One region in focus at a time.** The focused region is drawn in full detail (every
+  tree, building and unit). Regions one and two steps away are drawn at low resolution,
+  so you always see the land beyond your borders.
+- **Travel seamlessly.** Click a gate label, a neighbouring region's land, or a cell on
+  the world map. The camera flies through the pass while the destination is generated in
+  the background, then switches to full detail. Distant regions fade across.
+- **Fog of war.** Every region starts unexplored (dark). Your buildings, units and
+  scouting parties reveal what's around them; areas you've seen stay dimmed when no one is
+  watching, and enemy units are only shown where you can currently see them.
 
 ### Core design pillars
 
@@ -192,8 +213,8 @@ Notes on the roster:
 
 ### Technical goals
 
-- **Scale: at least 20,000 units plus players** in a match, on maps up to 6 × 6 km with
-  hundreds of thousands of trees, rocks and bushes. Units and resources live in typed
+- **Scale: at least 20,000 units plus players** in a match, across a world of 25 regions
+  (up to 30 × 30 km in total), with hundreds of thousands of trees, rocks and bushes per region. Units and resources live in typed
   arrays and are drawn with instancing; the simulation moves into Web Workers when needed.
 - **Fair multiplayer:** the server becomes authoritative. Clients send commands, the
   server runs the shared simulation, and seeded maps keep every player's world identical.
@@ -223,6 +244,8 @@ multiplayer battles come once that core is fun.
   of history but only part of a match.
 - **Which empires come first:** which handful of the 50 to build complete trees and art
   for in the first wave.
+- **Claiming regions:** whether regions are unlocked by expanding (as in Cities: Skylines),
+  by conquest, or both, and how armies move between regions you aren't watching.
 - **What an empire looks like after it historically ended,** for example Rome in the
   Industrial era.
 
@@ -281,6 +304,9 @@ To point the client at another server, copy `client/.env.example` to `client/.en
 
 ### Maps
 
+Each match is a 5 × 5 world of regions. The map size sets the size of each region, and
+the map type sets your home region's terrain.
+
 | Type | Character |
 | --- | --- |
 | Continental | rolling grassland and forests, lakes, mountain ranges between regions |
@@ -290,18 +316,20 @@ To point the client at another server, copy `client/.env.example` to `client/.en
 | Steppe | vast open grassland with few trees |
 | Coast | an ocean shore rising into hills and mountains inland |
 
-| Size | Area | Players |
-| --- | --- | --- |
-| Small | 1 × 1 km | 1–2 |
-| Medium | 2 × 2 km | up to 4 |
-| Large | 4 × 4 km | up to 8 |
-| Huge | 6 × 6 km | up to 8 |
+| Size | Region | Whole world | Players |
+| --- | --- | --- | --- |
+| Small | 1 × 1 km | 5 × 5 km | 1–2 |
+| Medium | 2 × 2 km | 10 × 10 km | up to 4 |
+| Large | 4 × 4 km | 20 × 20 km | up to 8 |
+| Huge | 6 × 6 km | 30 × 30 km | up to 8 |
 
 ### Controls
 
 - Left-drag: rotate camera
 - Right-drag: pan (faster when zoomed out)
-- Scroll: zoom, all the way out to see the whole map
+- Scroll: zoom, all the way out to see the whole region and its neighbours
+- Click a gate label, a neighbouring region or a world-map cell: travel there
+- M: show or hide the world map
 - Esc: pause menu
 - `` ` ``: toggle the performance panel
 
@@ -312,7 +340,8 @@ client/                 three.js game (Vite)
   src/
     app/                start screen flow, settings
     core/               game loop, rendering, input, ECS, game state, match setup
-    world/              heightfield, map types, chunked terrain, resources, map generation
+    world/              world layout, regions, borders and gates, map types, chunked
+                        terrain, resources, fog of war, region generation worker
     units/              unit simulation (currently the stress-test units)
     net/                WebSocket client
     ui/                 menus, empire picker, debug overlay
@@ -341,10 +370,18 @@ shared/                 code used by both client and server
   data components (`Transform`, `Building`). Systems are functions that run each step.
 - **One shared GameState** holds the stockpile and population, so resources gathered
   from either view end up in one place.
-- **Large worlds** (`client/src/world/`): a heightfield covers the whole map (2 m or 4 m
-  grid). The terrain is drawn as 64 × 64-cell chunks with four levels of detail chosen by
-  distance, and skirts hide seams between chunks. Map types are height functions built
-  from layered noise (`mapTypes.ts`).
+- **Global world** (`client/src/world/`): `WorldLayout` defines the 5 × 5 region grid, region
+  types, home regions and gate positions; `GlobalWorld` keeps one region in focus, a small
+  cache of fully loaded regions, and low-resolution meshes for regions up to two steps away.
+- **Seamless borders**: each region's height function blends into a border function
+  defined in world coordinates (`regionGen.ts`), so neighbours meet exactly; the border
+  is a mountain range or sea, with a pass or land bridge at the gate.
+- **Background generation**: full-detail regions are generated in a Web Worker
+  (`regionWorker.ts`), so travelling never freezes the game.
+- **Large regions**: a heightfield covers each region (2 m or 4 m grid). The terrain is drawn
+  as 64 × 64-cell chunks with four levels of detail chosen by distance, and skirts hide seams.
+- **Fog of war** (`fogOfWar.ts`): a 16 m grid per region (unexplored / explored / visible),
+  uploaded as a texture and applied in the terrain, water and prop shaders.
 - **Resources at scale** (`ResourceField.ts`): trees, rocks and bushes live in flat typed
   arrays (a Huge map has about 300,000) and are drawn per chunk with one `InstancedMesh`
   per type; chunks beyond the view distance are hidden.

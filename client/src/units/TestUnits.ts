@@ -15,6 +15,8 @@ export interface UnitGroup {
   x: number;
   z: number;
   color: string;
+  /** True for the local player's units; others are hidden by fog of war unless seen. */
+  own: boolean;
 }
 
 const WALK_SPEED = 1.4; // m/s
@@ -39,6 +41,8 @@ export class TestUnits {
   private readonly heading: Float32Array;
   private readonly homeX: Float32Array;
   private readonly homeZ: Float32Array;
+  /** 1 = the local player's unit. */
+  readonly own: Uint8Array;
   private readonly rng: Rng;
 
   constructor(
@@ -58,6 +62,7 @@ export class TestUnits {
     this.heading = new Float32Array(count);
     this.homeX = new Float32Array(count);
     this.homeZ = new Float32Array(count);
+    this.own = new Uint8Array(count);
 
     const material = new MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
     this.mesh = new InstancedMesh(createPersonGeometry(), material, Math.max(1, count));
@@ -70,6 +75,7 @@ export class TestUnits {
     for (let i = 0; i < count; i++) {
       const g = groups[i % groups.length]!;
       const [x, z] = this.landNear(g.x, g.z, WANDER_RADIUS * 0.6);
+      this.own[i] = g.own ? 1 : 0;
       this.homeX[i] = g.x;
       this.homeZ[i] = g.z;
       this.px[i] = x;
@@ -107,19 +113,28 @@ export class TestUnits {
     }
   }
 
-  /** Copy positions into the instance buffer (once per rendered frame). */
-  syncInstances(): void {
+  /** Call fn(x, z) for each of the local player's units (e.g. to reveal fog of war). */
+  forEachOwn(fn: (x: number, z: number) => void): void {
+    for (let i = 0; i < this.count; i++) if (this.own[i]) fn(this.px[i]!, this.pz[i]!);
+  }
+
+  /**
+   * Copy positions into the instance buffer (once per rendered frame).
+   * Other players' units are hidden where `canSee` says the local player can't see.
+   */
+  syncInstances(canSee: (x: number, z: number) => boolean = () => true): void {
     const m = this.mesh.instanceMatrix.array as Float32Array;
     for (let i = 0; i < this.count; i++) {
-      const c = Math.cos(this.heading[i]!);
-      const s = Math.sin(this.heading[i]!);
+      const shown = this.own[i] === 1 || canSee(this.px[i]!, this.pz[i]!) ? 1 : 0;
+      const c = Math.cos(this.heading[i]!) * shown;
+      const s = Math.sin(this.heading[i]!) * shown;
       const o = i * 16;
       m[o] = c;
       m[o + 1] = 0;
       m[o + 2] = -s;
       m[o + 3] = 0;
       m[o + 4] = 0;
-      m[o + 5] = 1;
+      m[o + 5] = shown;
       m[o + 6] = 0;
       m[o + 7] = 0;
       m[o + 8] = s;

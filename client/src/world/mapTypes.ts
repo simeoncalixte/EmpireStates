@@ -25,13 +25,13 @@ export interface MapGenerator {
   treeDensity: number;
   rockDensity: number;
   bushDensity: number;
-  /** Terrain under the map edge: mountains frame the map, or it fades into ocean. */
+  /** What separates this region from its neighbours: mountain ranges, or sea. */
   edge: 'mountains' | 'ocean';
 }
 
 // ------------------------------------------------------------ noise helpers
 
-function fbm(noise: NoiseFunction2D, x: number, z: number, octaves: number): number {
+export function fbm(noise: NoiseFunction2D, x: number, z: number, octaves: number): number {
   let total = 0;
   let amp = 1;
   let freq = 1;
@@ -46,7 +46,7 @@ function fbm(noise: NoiseFunction2D, x: number, z: number, octaves: number): num
 }
 
 /** Ridged noise: sharp crests, 0..1. Good for mountain ranges. */
-function ridged(noise: NoiseFunction2D, x: number, z: number, octaves: number): number {
+export function ridged(noise: NoiseFunction2D, x: number, z: number, octaves: number): number {
   let total = 0;
   let amp = 1;
   let freq = 1;
@@ -101,18 +101,14 @@ const TROPICAL: Palette = {
 export function createMapGenerator(type: MapTypeId, seed: number, half: number): MapGenerator {
   const rng = createRng(seed);
   const n = Array.from({ length: 8 }, () => createNoise2D(rng));
-  const [n0, n1, n2, n3, n4, n5, nForest, nDetail] = n as [
+  const [n0, n1, n2, n3, n4, , nForest, nDetail] = n as [
     NoiseFunction2D, NoiseFunction2D, NoiseFunction2D, NoiseFunction2D,
     NoiseFunction2D, NoiseFunction2D, NoiseFunction2D, NoiseFunction2D,
   ];
 
-  /** 0 at the centre, 1 at the map edge (square distance). */
-  const edgeDist = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) / half;
+  // Heights here are for the region's interior, in local coordinates. The borders
+  // between regions (mountain ranges or sea, with a pass) are added by regionGen.
   const detail = (x: number, z: number) => fbm(nDetail, x / 35, z / 35, 2) * 0.5;
-  const mountainEdge = (h: number, x: number, z: number) =>
-    h + smoothstep(0.88, 1.0, edgeDist(x, z)) * (40 + ridged(n5, x / 300, z / 300, 3) * 60);
-  const oceanEdge = (h: number, x: number, z: number) =>
-    lerp(h, -14, smoothstep(0.86, 0.99, edgeDist(x, z)));
   const baseForest = (x: number, z: number) =>
     smoothstep(0.42, 0.72, fbm(nForest, x / 280, z / 280, 3) * 0.5 + 0.5);
 
@@ -137,7 +133,7 @@ export function createMapGenerator(type: MapTypeId, seed: number, half: number):
           const floodplain = 2.4 + fbm(n4, x / 120, z / 120, 2) * 0.8;
           let h = lerp(floodplain, hills + mountains, smoothstep(width * 1.3, width + 320, d));
           h = lerp(h, -4, 1 - smoothstep(width * 0.55, width, d));
-          return mountainEdge(h + detail(x, z), x, z);
+          return h + detail(x, z);
         },
       };
     }
@@ -159,7 +155,7 @@ export function createMapGenerator(type: MapTypeId, seed: number, half: number):
           h = lerp(h, 14 + fbm(n3, x / 250, z / 250, 3) * 6, valley * 0.7);
           const lake = smoothstep(-0.45, -0.65, fbm(n4, x / 700, z / 700, 3));
           h = lerp(h, -5, lake);
-          return mountainEdge(h + detail(x, z), x, z);
+          return h + detail(x, z);
         },
       };
 
@@ -173,11 +169,11 @@ export function createMapGenerator(type: MapTypeId, seed: number, half: number):
         bushDensity: 1.3,
         forest: baseForest,
         height(x, z) {
-          const land = fbm(n0, x / 620, z / 620, 5) + 0.1 - smoothstep(0.55, 1.0, edgeDist(x, z)) * 0.9;
+          const land = fbm(n0, x / 620, z / 620, 5) + 0.1;
           let h = land * 42;
           if (land > 0) h += ridged(n1, x / 300, z / 300, 3) * land * 40;
           h = Math.max(h, -12);
-          return oceanEdge(h + detail(x, z), x, z);
+          return h + detail(x, z);
         },
       };
 
@@ -195,7 +191,7 @@ export function createMapGenerator(type: MapTypeId, seed: number, half: number):
           h += Math.pow(ridged(n2, x / 260, z / 260, 3), 6) * 16; // rocky outcrops
           const lake = smoothstep(-0.5, -0.7, fbm(n4, x / 800, z / 800, 3));
           h = lerp(h, -4, lake);
-          return mountainEdge(h + detail(x, z), x, z);
+          return h + detail(x, z);
         },
       };
 
@@ -217,9 +213,7 @@ export function createMapGenerator(type: MapTypeId, seed: number, half: number):
           let h = lerp(-16, hills + mountains, smoothstep(-0.03, 0.07, inland));
           const lake = smoothstep(-0.45, -0.65, fbm(n3, x / 520, z / 520, 3)) * smoothstep(0.1, 0.2, inland);
           h = lerp(h, -5, lake);
-          h += detail(x, z);
-          // Ocean on the west edge, mountains on the others.
-          return x < 0 ? oceanEdge(h, x, z) : mountainEdge(h, x, z);
+          return h + detail(x, z);
         },
       };
 
@@ -240,7 +234,7 @@ export function createMapGenerator(type: MapTypeId, seed: number, half: number):
           let h = 6 + hills + mountains;
           const lake = smoothstep(-0.38, -0.62, fbm(n3, x / 520, z / 520, 3));
           h = lerp(h, -6, lake);
-          return mountainEdge(h + detail(x, z), x, z);
+          return h + detail(x, z);
         },
       };
   }

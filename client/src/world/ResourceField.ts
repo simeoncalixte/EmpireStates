@@ -1,17 +1,7 @@
 import { InstancedMesh, Group, Vector3, type BufferGeometry } from 'three';
 import { RESOURCE_TYPES, type ResourceType } from '@empire/shared';
 import { propMaterial } from './props';
-
-/** One gatherable object: a tree, rock or berry bush. */
-export interface ResourcePlacement {
-  type: ResourceType;
-  x: number;
-  y: number;
-  z: number;
-  rotationY: number;
-  scale: number;
-  amount: number;
-}
+import type { ResourceArrays } from './regionGen';
 
 interface ChunkMeshes {
   center: Vector3;
@@ -20,59 +10,41 @@ interface ChunkMeshes {
 }
 
 /**
- * Every tree, rock and bush on the map, stored in flat typed arrays (a big map
- * has hundreds of thousands) and drawn per map chunk with one InstancedMesh per
- * resource type. Chunks beyond the draw distance are hidden.
+ * Every tree, rock and bush in a region, stored in flat typed arrays (a large
+ * region has over 100,000) and drawn per chunk with one InstancedMesh per
+ * resource type. Chunks beyond the view distance are hidden.
  *
- * Each object has a stable id (its index), which gathering will use to reduce
- * `amount` and hide the instance when it's used up.
+ * Positions are in the region's local coordinates. Each object has a stable id
+ * (its index), which gathering will use to reduce `amount` and hide the instance.
  */
 export class ResourceField {
   readonly group = new Group();
-  readonly count: number;
-  readonly type: Uint8Array;
-  readonly x: Float32Array;
-  readonly y: Float32Array;
-  readonly z: Float32Array;
-  readonly amount: Float32Array;
+  readonly data: ResourceArrays;
   readonly countByType: Record<ResourceType, number>;
   private readonly chunks: ChunkMeshes[] = [];
-  private visibleChunks = 0;
+  private readonly localCamera = new Vector3();
 
   constructor(
-    placements: ResourcePlacement[],
+    data: ResourceArrays,
     geometries: Record<ResourceType, BufferGeometry>,
-    mapSize: number,
+    regionSize: number,
     chunkSize: number,
   ) {
     this.group.name = 'resources';
-    this.count = placements.length;
-    this.type = new Uint8Array(this.count);
-    this.x = new Float32Array(this.count);
-    this.y = new Float32Array(this.count);
-    this.z = new Float32Array(this.count);
-    this.amount = new Float32Array(this.count);
+    this.data = data;
     this.countByType = { wood: 0, stone: 0, food: 0 };
 
-    const half = mapSize / 2;
-    const perSide = Math.ceil(mapSize / chunkSize);
-    const typeIndex = (t: ResourceType) => RESOURCE_TYPES.indexOf(t);
-    // Bucket placement indices by chunk and type.
+    const half = regionSize / 2;
+    const perSide = Math.ceil(regionSize / chunkSize);
     const buckets: number[][][] = Array.from({ length: perSide * perSide }, () => RESOURCE_TYPES.map(() => []));
+    for (let i = 0; i < data.count; i++) {
+      const t = data.type[i]!;
+      this.countByType[RESOURCE_TYPES[t]!]++;
+      const cx = Math.min(perSide - 1, Math.max(0, Math.floor((data.x[i]! + half) / chunkSize)));
+      const cz = Math.min(perSide - 1, Math.max(0, Math.floor((data.z[i]! + half) / chunkSize)));
+      buckets[cz * perSide + cx]![t]!.push(i);
+    }
 
-    placements.forEach((p, i) => {
-      this.type[i] = typeIndex(p.type);
-      this.x[i] = p.x;
-      this.y[i] = p.y;
-      this.z[i] = p.z;
-      this.amount[i] = p.amount;
-      this.countByType[p.type]++;
-      const cx = Math.min(perSide - 1, Math.max(0, Math.floor((p.x + half) / chunkSize)));
-      const cz = Math.min(perSide - 1, Math.max(0, Math.floor((p.z + half) / chunkSize)));
-      buckets[cz * perSide + cx]![typeIndex(p.type)]!.push(i);
-    });
-
-    // Write instance matrices directly: rotation around Y, uniform scale, translation.
     buckets.forEach((byType, chunkIndex) => {
       const cx = chunkIndex % perSide;
       const cz = Math.floor(chunkIndex / perSide);
@@ -85,27 +57,12 @@ export class ResourceField {
         const m = mesh.instanceMatrix.array as Float32Array;
         let ySum = 0;
         indices.forEach((pi, k) => {
-          const p = placements[pi]!;
-          const c = Math.cos(p.rotationY) * p.scale;
-          const s = Math.sin(p.rotationY) * p.scale;
-          const o = k * 16;
-          m[o] = c;
-          m[o + 1] = 0;
-          m[o + 2] = -s;
-          m[o + 3] = 0;
-          m[o + 4] = 0;
-          m[o + 5] = p.scale;
-          m[o + 6] = 0;
-          m[o + 7] = 0;
-          m[o + 8] = s;
-          m[o + 9] = 0;
-          m[o + 10] = c;
-          m[o + 11] = 0;
-          m[o + 12] = p.x;
-          m[o + 13] = p.y;
-          m[o + 14] = p.z;
-          m[o + 15] = 1;
-          ySum += p.y;
+          // Rotation around Y, uniform scale, translation, written directly.
+          const s = data.scale[pi]!;
+          const c = Math.cos(data.rotation[pi]!) * s;
+          const sn = Math.sin(data.rotation[pi]!) * s;
+          m.set([c, 0, -sn, 0, 0, s, 0, 0, sn, 0, c, 0, data.x[pi]!, data.y[pi]!, data.z[pi]!, 1], k * 16);
+          ySum += data.y[pi]!;
         });
         mesh.instanceMatrix.needsUpdate = true;
         mesh.computeBoundingSphere();
@@ -117,26 +74,17 @@ export class ResourceField {
         meshes.push(mesh);
         this.group.add(mesh);
       });
-      if (meshes.length > 0) {
-        this.chunks.push({ center, radius: (chunkSize / 2) * Math.SQRT2, meshes });
-      }
+      if (meshes.length > 0) this.chunks.push({ center, radius: (chunkSize / 2) * Math.SQRT2, meshes });
     });
   }
 
-  /** Number of chunks drawn last frame. */
-  get drawnChunks(): number {
-    return this.visibleChunks;
-  }
-
-  /** Hide chunks beyond the draw distance. */
-  update(cameraPosition: Vector3, drawDistance: number): void {
-    let visible = 0;
+  /** Hide chunks beyond the view distance. Camera position is in world coordinates. */
+  update(cameraWorld: Vector3, regionOffset: Vector3, drawDistance: number): void {
+    const cam = this.localCamera.copy(cameraWorld).sub(regionOffset);
     for (const chunk of this.chunks) {
-      const show = cameraPosition.distanceTo(chunk.center) - chunk.radius < drawDistance;
-      if (show) visible++;
+      const show = cam.distanceTo(chunk.center) - chunk.radius < drawDistance;
       for (const mesh of chunk.meshes) mesh.visible = show;
     }
-    this.visibleChunks = visible;
   }
 
   dispose(): void {
